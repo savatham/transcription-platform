@@ -1,0 +1,31 @@
+# ADR 0001: Technology stack
+
+- **Status:** Proposed (confirm or change each row, then mark Accepted)
+- **Date:** 2026-12-22
+- **Deciders:** Product owner
+
+## Context
+An enterprise-grade transcription workflow application, developed with AI assistance (Claude Code), with separate backend and frontend, PostgreSQL-class data design, GitHub as the repository and requirements tracker, and Docker for deployment. Mainstream, well-documented, typed technologies give the AI the best results and keep the project easy to understand and maintain.
+
+## Decision
+| Area | Choice | Status |
+|---|---|---|
+| Backend | Python, FastAPI, Pydantic | **Chosen by owner** |
+| Frontend | Next.js, TypeScript | **Chosen by owner** |
+| Speech recognition | Deepgram, behind our own adapter interface | **Chosen by owner** |
+| Repository, requirements, CI | GitHub, GitHub Issues, GitHub Actions | **Chosen by owner** |
+| Deployment packaging | Docker | **Chosen by owner** |
+| Database | PostgreSQL, SQLAlchemy, Alembic | Proposed |
+| Background jobs | Redis-based queue (Arq or Celery) **or** PostgreSQL-backed queue | Proposed, needs its own ADR |
+| Object storage | S3-compatible (MinIO locally) | Proposed, needs its own ADR |
+| Authentication | OIDC/SSO | Proposed, needs its own ADR |
+| Backend tests | pytest, httpx2 test client | Proposed |
+| End-to-end tests | Playwright | Proposed |
+| Linting and types | ruff, mypy (strict); ESLint, Prettier, TypeScript strict | Proposed |
+| Task runner | Root `npm run` scripts executing in Docker (works on Windows, WSL, Linux, CI) | Proposed |
+
+## Consequences
+- A single language per layer; the OpenAPI contract is the only coupling between backend and frontend.
+- Everything runs in containers, so local, CI, and production behave alike.
+- Each *Proposed* row must be confirmed (and the "needs ADR" ones decided in their own ADR) before a slice builds on it.
+- Next.js is more than a purely internal tool strictly needs; it is kept as the UI layer only, with no business logic.

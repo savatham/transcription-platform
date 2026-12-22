@@ -1,0 +1,43 @@
+name: Feature slice
+description: One small, independently testable piece of work
+labels: ["type:feature", "status:draft"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Keep it to one user-visible outcome, about a day of work. A maintainer changes the label to `status:ready` after review. Only `status:ready` issues are implemented by AI.
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Outcome
+      description: One sentence, from the user's point of view.
+    validations:
+      required: true
+  - type: textarea
+    id: criteria
+    attributes:
+      label: Acceptance criteria
+      description: Given / When / Then. Each line must be independently testable.
+      placeholder: |
+        - Given a signed-in user, when they upload a 2-minute MP3, then a job appears as "Queued" within 2 seconds.
+    validations:
+      required: true
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: Out of scope
+  - type: textarea
+    id: impact
+    attributes:
+      label: API and data impact
+      description: Endpoints and tables touched, or "none".
+  - type: textarea
+    id: test_notes
+    attributes:
+      label: How a human would test this
+      description: The scenarios that prove it, plus test data needed.
+  - type: input
+    id: depends_on
+    attributes:
+      label: Depends on
+      placeholder: "#12, #14"

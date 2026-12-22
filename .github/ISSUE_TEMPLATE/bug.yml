@@ -1,0 +1,54 @@
+name: Bug report
+description: Something behaves differently from what it should
+labels: ["type:bug", "status:draft"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What is wrong
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Exact steps, inputs, and test data. If it cannot be reproduced it cannot be fixed.
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual result
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit, and environment
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Screenshots, logs, response bodies. Remove personal data and audio content first.
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      options:
+        - Blocker (data loss, security, nothing works)
+        - Major (key flow broken, no workaround)
+        - Minor (workaround exists)
+        - Cosmetic
+    validations:
+      required: true

@@ -1,0 +1,7 @@
+# Replace with real GitHub users or teams, then enable "Require review from Code Owners"
+# in the branch protection rule for main. Example:
+#
+# *                     @your-org/maintainers
+# /.github/             @your-org/maintainers
+# /.claude/             @your-org/maintainers
+# /backend/migrations/  @your-org/maintainers
