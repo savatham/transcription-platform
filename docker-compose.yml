@@ -10,7 +10,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
       POSTGRES_DB: ${POSTGRES_DB:-transcription}
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -50,7 +50,26 @@ services:
       postgres:
         condition: service_healthy
 
-  # frontend: added by the "Bootstrap frontend" issue (see docs/backlog-bootstrap.md).
+  frontend:
+    build:
+      context: ./frontend
+      target: prod
+    environment:
+      API_INTERNAL_URL: http://backend:8000
+    ports:
+      - "127.0.0.1:3000:3000"
+    # Start order only: the page must also load, with a clear message, when the API is down.
+    depends_on:
+      - backend
+
+  frontend-tools:
+    profiles: ["tools"]
+    build:
+      context: ./frontend
+      target: tools
+    volumes:
+      # Only src, so formatting reaches your files while build output (written as root) stays inside.
+      - ./frontend/src:/app/src
 
 volumes:
   pgdata:

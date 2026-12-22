@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: npm run lint
+      - run: npm run lint:backend
       - run: npm run test
 
   frontend:
@@ -38,7 +38,7 @@ jobs:
         if: steps.detect.outputs.present == 'true'
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Install, lint, typecheck, test, build
@@ -60,8 +60,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-      # When the frontend exists, `npm run up` also starts it (compose service), so UI journeys run here too.
+          node-version: 24
       - run: npm run up
       - run: npm --prefix e2e ci
       - run: npm --prefix e2e exec playwright install --with-deps chromium
