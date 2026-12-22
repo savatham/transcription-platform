@@ -10,7 +10,10 @@
 - Index for each real query path; name the query in the migration PR.
 - Audio is stored in object storage. The database holds only the storage key and metadata.
 - Personal data is minimised, and every user-content table has a documented retention and deletion rule.
-- Schema changes only through Alembic migrations (`/write-migration`).
+- Schema changes only through Alembic migrations (`/write-migration`). The first migration is an empty baseline.
+- Constraints get predictable names from the convention in `backend/app/db/base.py`. Name check constraints explicitly.
+- Add each module's models to the imports in `backend/migrations/env.py`, or autogenerate and the drift test will not see them.
+- The drift test does not compare check constraints. Review those by hand.
 
 ## Draft entities
 ```mermaid

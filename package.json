@@ -13,7 +13,7 @@
     "lint:frontend": "docker compose --profile tools run --build --rm frontend-tools sh -c \"npm run lint && npm run typecheck\"",
     "lint:ruff": "docker compose --profile tools run --build --rm backend-tools ruff check .",
     "lint:format": "docker compose --profile tools run --build --rm backend-tools ruff format --check .",
-    "lint:types": "docker compose --profile tools run --build --rm backend-tools mypy app",
+    "lint:types": "docker compose --profile tools run --build --rm backend-tools mypy app migrations tests",
     "fmt": "npm run fmt:backend && npm run fmt:frontend",
     "fmt:backend": "docker compose --profile tools run --build --rm backend-tools ruff format .",
     "fmt:frontend": "docker compose --profile tools run --build --rm frontend-tools npm run format",

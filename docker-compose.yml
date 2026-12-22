@@ -2,6 +2,14 @@ name: transcription-platform
 
 # Redis and object storage (MinIO) are added by the slices that need them, each with an ADR.
 
+# How the backend containers reach the postgres service.
+x-database-env: &database-env
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: 5432
+  POSTGRES_USER: ${POSTGRES_USER:-app}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
+  POSTGRES_DB: ${POSTGRES_DB:-transcription}
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -14,7 +22,8 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      # Over TCP: during first-time setup the image runs a temporary server on the Unix socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -27,6 +36,7 @@ services:
       - path: .env
         required: false
     environment:
+      <<: *database-env
       ENVIRONMENT: ${ENVIRONMENT:-local}
     ports:
       - "127.0.0.1:8000:8000"
@@ -44,6 +54,8 @@ services:
     env_file:
       - path: .env
         required: false
+    environment:
+      <<: *database-env
     volumes:
       - ./backend:/app
     depends_on:

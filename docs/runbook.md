@@ -10,13 +10,14 @@
 | Production | _tbd_ | tagged release | real |
 
 ## Deploy
-_Commands or pipeline steps to deploy a tagged image. Order: apply migrations, then roll out the new version._
+_Commands or pipeline steps to deploy a tagged image. Order: apply migrations (`alembic upgrade head`, run in the new backend image), then roll out the new version._
 
 ## Roll back
 _How to redeploy the previous image tag, and how to reverse the latest migration if needed. Migrations must stay backward compatible for one release so a code rollback is safe._
 
 ## Health and monitoring
-- Liveness: `GET /api/v1/health`
+- Liveness: `GET /api/v1/health` (the process is up; does not check the database)
+- Readiness: `GET /api/v1/health/ready` (503 when the database is unavailable). Send traffic only when it returns 200; do not restart the container because of it.
 - _Dashboards, alerts, and error tracking: tbd_
 
 ## Incidents

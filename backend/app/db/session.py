@@ -1,0 +1,27 @@
+"""Database engine and per-request sessions."""
+
+from collections.abc import Iterator
+from functools import lru_cache
+
+from sqlalchemy import Engine, create_engine
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+
+CONNECT_TIMEOUT_SECONDS = 2
+
+
+@lru_cache
+def get_engine() -> Engine:
+    return create_engine(
+        get_settings().database_url,
+        # Replaces connections that died while idle, for example after a database restart.
+        pool_pre_ping=True,
+        connect_args={"connect_timeout": CONNECT_TIMEOUT_SECONDS},
+    )
+
+
+def get_session() -> Iterator[Session]:
+    """FastAPI dependency. Services commit explicitly; anything uncommitted is rolled back."""
+    with Session(get_engine()) as session:
+        yield session

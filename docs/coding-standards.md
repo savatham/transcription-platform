@@ -29,7 +29,7 @@ Type hints on every function. `mypy --strict` and `ruff` clean. Pydantic models 
 ```json
 { "error": { "code": "job_not_found", "message": "Job not found.", "request_id": "b1c2..." } }
 ```
-`code` is stable and machine-readable; `message` is safe to show a user. No stack traces, SQL, or vendor details in responses.
+`code` is stable and machine-readable; `message` is safe to show a user. No stack traces, SQL, or vendor details in responses. Exception: the readiness probe returns its normal `status` body with a 503.
 
 ## Errors and logging
 - Never swallow exceptions. Catch only what you can handle; otherwise let it reach the central handler.
