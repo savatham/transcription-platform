@@ -3,7 +3,7 @@
 Upload audio → Deepgram transcribes → humans review and correct → approved transcripts are exported.
 FastAPI backend · Next.js frontend · PostgreSQL · Docker · GitHub Issues + Actions · built with Claude Code.
 
-> **Status: scaffold.** This repository contains the working agreements, AI configuration, CI, and a minimal runnable backend. Product features are built slice by slice from GitHub Issues.
+> **Status: scaffold.** This repository contains the working agreements, AI configuration, CI, and a minimal runnable backend and frontend. Product features are built slice by slice from GitHub Issues.
 
 ## Quick start
 Prerequisites and Windows setup: **[docs/environment-setup.md](docs/environment-setup.md)** (read this first on Windows).
@@ -11,7 +11,7 @@ Prerequisites and Windows setup: **[docs/environment-setup.md](docs/environment-
 ```bash
 cp .env.example .env        # Windows PowerShell: Copy-Item .env.example .env
 npm run up                  # build and start the stack in Docker
-# API docs: http://127.0.0.1:8000/api/docs
+# App: http://127.0.0.1:3000 · API docs: http://127.0.0.1:8000/api/docs
 npm run lint && npm run test
 npm run e2e:setup && npm run e2e   # human-style tests (one-time browser install)
 npm run down
