@@ -6,7 +6,7 @@ Every extra tool costs context and widens what the AI can do. We install only wh
 | Server | Why we need it | Notes |
 |---|---|---|
 | **GitHub** (`https://api.githubcopilot.com/mcp/`, remote) | Read issues and PRs, create PRs, review: requirements live in GitHub | Toolsets limited to `context, issues, pull_requests, repos` via the `X-MCP-Toolsets` header. Token from the `GITHUB_MCP_PAT` environment variable. |
-| **Playwright** (`@playwright/mcp`) | Lets the AI use the app in a real browser like a human tester, and reproduce UI bugs | Pin the version once chosen (currently `@latest`). |
+| **Playwright** (`@playwright/mcp`) | Lets the AI use the app in a real browser like a human tester, and reproduce UI bugs | Pinned to an exact version in `.mcp.json`; upgrade deliberately. |
 | **Context7** (`@upstash/context7-mcp`) | Current, version-specific library docs; prevents the "wrong SDK version" mistakes, which are real here (Deepgram) | Works without a key; a free key raises rate limits. |
 
 On first use Claude Code asks you to approve project MCP servers. Approve them deliberately. `claude mcp list` shows status.
