@@ -30,9 +30,9 @@ A module may import `core`, `db`, and `integrations` interfaces. Modules do not 
 - Settings only via `app/core/config.py`. No `os.environ` elsewhere.
 - Blocking work (transcription, exports) runs as a job, never inside a request.
 - Logs: structured, with a request or job ID. Never log audio, transcripts, tokens, or API keys.
-- Dependencies: ask before adding one. Record why in the PR.
+- Dependencies: ask before adding one. Record why in the PR. After editing `pyproject.toml`, run `uv lock` and commit `uv.lock`; the Docker build fails if they disagree.
 
 ## Testing
 - `tests/unit` for non-trivial pure logic. `tests/integration` for API-level behaviour against a real database.
 - Default to `ASR_PROVIDER=fake`. Tests marked `live_asr` call the real vendor and are opt-in.
-- Run with `npm run test` from the repo root (Docker), or `pytest` inside `backend/` with dev extras installed.
+- Run with `npm run test` from the repo root (Docker), or `uv run pytest` inside `backend/`.

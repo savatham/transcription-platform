@@ -8,7 +8,7 @@ description: "Rules for integrating Deepgram speech-to-text: adapter boundary, S
 Detail and rationale: `docs/deepgram-integration.md`.
 
 ## Before writing any code
-1. **Check the pinned SDK version** (`pip show deepgram-sdk` inside the backend container, or `backend/pyproject.toml`). The Deepgram Python SDK's call style changed completely between major versions (older: `deepgram.listen.rest.v("1").transcribe_url(...)`; newer: `client.listen.v1.media.transcribe_url(...)`). Never mix styles.
+1. **Check the pinned SDK version** (in `backend/uv.lock`). The Deepgram Python SDK's call style changed completely between major versions (older: `deepgram.listen.rest.v("1").transcribe_url(...)`; newer: `client.listen.v1.media.transcribe_url(...)`). Never mix styles.
 2. **Look up the docs for that exact version** with the Context7 MCP or the official Deepgram docs. Do not write calls from memory.
 
 ## Boundary

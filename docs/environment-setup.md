@@ -10,6 +10,7 @@ Everything runs in Docker through root `npm run` scripts, so the same commands w
 | Node.js 22 LTS | Root scripts, Playwright, Claude Code hooks |
 | GitHub CLI (`gh`) | Issues, PRs, CI status; run `gh auth login` once |
 | Claude Code | The AI developer |
+| uv 0.14.0 (only when changing Python dependencies) | Run `uv lock` in `backend/` after editing `pyproject.toml`. Use the version pinned in `backend/Dockerfile` |
 
 ## Windows: choose one setup
 

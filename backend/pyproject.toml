@@ -6,15 +6,14 @@ build-backend = "setuptools.build_meta"
 name = "transcription-backend"
 version = "0.1.0"
 requires-python = ">=3.11"
-# Lower bounds only for now. The first CI-green slice should generate a lock file
-# (for example `uv lock` or `pip-compile`) so builds are reproducible.
+# Lower bounds only: uv.lock pins the exact versions. Run `uv lock` after changing these.
 dependencies = [
   "fastapi>=0.115",
   "uvicorn[standard]>=0.30",
   "pydantic-settings>=2.4",
 ]
 
-[project.optional-dependencies]
+[dependency-groups]
 dev = [
   "pytest>=8",
   "httpx2>=2.18.1",
