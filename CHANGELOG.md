@@ -5,4 +5,5 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added
+- Next.js frontend with a page that shows whether the API is reachable.
 - Project scaffold: Claude Code configuration, CI, documentation, minimal FastAPI backend.

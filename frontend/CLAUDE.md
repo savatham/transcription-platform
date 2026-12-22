@@ -2,10 +2,8 @@
 
 Read the root `CLAUDE.md` first. These rules add to it for work inside `frontend/`.
 
-> **Status: not bootstrapped yet.** The first frontend task is the "Bootstrap frontend" issue in `docs/backlog-bootstrap.md` (create the Next.js app, TypeScript `strict`, ESLint, Prettier, a Dockerfile, a compose service, and CI wiring). Do not hand-write a Next.js skeleton; generate it with the official tool and review the result.
-
 ## Required npm scripts (CI depends on these exact names)
-`dev`, `build`, `start`, `lint`, `typecheck`, `test` (add `test` once there is something worth unit-testing).
+`dev`, `build`, `start`, `lint` (ESLint and Prettier), `typecheck`, `test` (add `test` once there is something worth unit-testing).
 
 ## Principles
 - The frontend is the UI layer. No business rules, no database access, no vendor SDKs (Deepgram is never called from the browser).

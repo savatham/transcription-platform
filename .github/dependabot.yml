@@ -16,4 +16,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
-  # Add the npm entry for /frontend when the frontend is bootstrapped.
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /frontend
+    schedule:
+      interval: weekly
