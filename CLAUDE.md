@@ -8,7 +8,7 @@ Speech-to-text workflow app: users upload audio → Deepgram transcribes → hum
 - **Backend:** Python + FastAPI, modular monolith (`backend/`)
 - **Frontend:** Next.js + TypeScript, UI only (`frontend/`) — no business logic, no direct DB access
 - **ASR:** Deepgram, always behind an adapter interface (`backend/app/integrations/asr/`)
-- **Database:** PostgreSQL, SQLAlchemy, Alembic migrations *(proposed)*
+- **Database:** PostgreSQL, SQLAlchemy, Alembic migrations
 - **Async jobs:** Redis + background worker *(proposed — needs ADR)*
 - **Storage:** S3-compatible object storage, MinIO locally *(proposed)*
 - **Delivery:** Docker, GitHub Actions CI, GitHub Issues for requirements
