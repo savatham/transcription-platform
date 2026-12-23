@@ -29,7 +29,7 @@ Possible if you prefer to stay in Windows.
 3. Run `npm run ...` from the same terminal you launch `claude` from. Line endings are forced to LF by `.gitattributes`, so Docker images and scripts keep working.
 4. Keep the repo on a local NTFS drive (not a network share or synced folder such as OneDrive).
 
-If PostgreSQL is already installed on your machine it probably uses port 5432. Set `POSTGRES_HOST_PORT=5433` in `.env` before `npm run up`.
+If PostgreSQL is already installed on your machine it probably uses port 5432. Set `POSTGRES_HOST_PORT=5434` in `.env` before `npm run up` (a second PostgreSQL install often takes 5433). If that port is also taken, pick any free one.
 
 > Not yet verified on a real Windows machine. If a step fails, note it in `docs/lessons-learned.md` and fix the doc.
 
