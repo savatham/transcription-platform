@@ -7,7 +7,7 @@ Read the root `CLAUDE.md` first. These rules add to it for work inside `frontend
 
 ## Principles
 - The frontend is the UI layer. No business rules, no database access, no vendor SDKs (Deepgram is never called from the browser).
-- It talks to the backend only through a typed client generated from the OpenAPI contract at `/api/v1/openapi.json`. Never hand-write request types that duplicate the contract. If an endpoint is missing, stop and ask for it.
+- It talks to the backend only through a typed client: `getApiClient()` in `src/lib/api/client.ts` (server code only). Its types are generated from `contract/openapi.json` by `npm run api:generate` (repo root); never edit `src/lib/api/schema.d.ts` by hand. Never hand-write request types that duplicate the contract. If an endpoint is missing, stop and ask for it.
 - TypeScript `strict`. No `any` without a comment explaining why.
 - Server Components by default. Add `"use client"` only where interactivity needs it.
 - Keep server state in a data-fetching layer, not scattered `useEffect` calls. Keep components small; one responsibility each.

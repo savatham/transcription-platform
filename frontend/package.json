@@ -6,12 +6,15 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint . && prettier --check .",
+    "lint": "npm run api:check && eslint . && prettier --check .",
     "typecheck": "next typegen && tsc --noEmit",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "api:generate": "openapi-typescript ../contract/openapi.json -o src/lib/api/schema.d.ts",
+    "api:check": "npm run api:generate -- --check"
   },
   "dependencies": {
     "next": "16.5.3",
+    "openapi-fetch": "0.17.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
@@ -22,6 +25,7 @@
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
     "eslint-config-prettier": "^10.2.0",
+    "openapi-typescript": "7.13.0",
     "prettier": "^3.10.3",
     "typescript": "^5"
   },

@@ -18,13 +18,14 @@ Speech-to-text workflow app: users upload audio → Deepgram transcribes → hum
 |---|---|
 | `backend/` | API, business logic, DB access, workers. Has its own `CLAUDE.md`. |
 | `frontend/` | Next.js app. Has its own `CLAUDE.md`. |
+| `contract/` | Generated OpenAPI contract. Never edit by hand; run `npm run api:generate`. |
 | `e2e/` | Playwright tests that behave like a human tester |
 | `docs/` | Architecture, standards, workflow, ADRs. Read the relevant doc before the task, not all of them. |
 | `.claude/` | Subagents, skills, hooks, permissions for this project |
 
 ## Commands
 All commands are `npm run <name>` from the repo root and run inside Docker, so they behave the same on Windows, WSL, macOS, Linux and CI:
-`up` / `down` / `logs` — full stack · `test` — unit + integration · `e2e` — human-style tests · `lint` / `fmt` · `migrate` — apply migrations.
+`up` / `down` / `logs` — full stack · `test` — unit + integration · `e2e` — human-style tests · `lint` / `fmt` · `migrate` — apply migrations · `api:generate` — refresh the API contract and the frontend types.
 Run `npm run lint` and `npm run test` before saying any task is done.
 
 ## How we work (non-negotiable)

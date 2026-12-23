@@ -16,4 +16,4 @@ description: "Add or change a FastAPI endpoint following the project layering, c
 5. **Long work.** Anything that can take more than a second (transcription, export) enqueues a job and returns a job ID. It never blocks the request.
 6. **Docs.** Give the route a summary, tags, and `responses=` for each error. Check the generated OpenAPI is correct.
 7. **Tests.** One API-level integration test for the happy path and one for each meaningful failure (invalid input, not found, forbidden). Add unit tests only for non-trivial service logic.
-8. **Frontend handoff.** Regenerate the typed API client and note the change in the PR.
+8. **Frontend handoff.** Run `npm run api:generate` from the repo root and commit `contract/openapi.json` and `frontend/src/lib/api/schema.d.ts` together. The backend test and the frontend lint fail if either is out of date. Note the change in the PR.

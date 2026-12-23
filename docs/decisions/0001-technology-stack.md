@@ -16,6 +16,7 @@ An enterprise-grade transcription workflow application, developed with AI assist
 | Repository, requirements, CI | GitHub, GitHub Issues, GitHub Actions | **Chosen by owner** |
 | Deployment packaging | Docker | **Chosen by owner** |
 | Database | PostgreSQL, SQLAlchemy (synchronous, `psycopg` 3 driver), Alembic | **Accepted by owner** (2026-12-22) |
+| Typed API client | `openapi-typescript` (generates types), `openapi-fetch` (client); both pinned exactly | **Accepted by owner** (2026-12-23) |
 | Background jobs | Redis-based queue (Arq or Celery) **or** PostgreSQL-backed queue | Proposed, needs its own ADR |
 | Object storage | S3-compatible (MinIO locally) | Proposed, needs its own ADR |
 | Authentication | OIDC/SSO | Proposed, needs its own ADR |
