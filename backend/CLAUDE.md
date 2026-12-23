@@ -12,7 +12,7 @@ app/
   integrations/        one folder per outside system; asr/ holds the interface + adapters
   db/                  engine, session, base model
   workers/             background job entry points
-migrations/            Alembic (created by the first database slice)
+migrations/            Alembic
 tests/unit · tests/integration
 ```
 A module may import `core`, `db`, and `integrations` interfaces. Modules do not import each other's internals; they call each other's `service` functions or use events. No circular imports.

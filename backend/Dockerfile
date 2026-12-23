@@ -27,6 +27,9 @@ CMD ["pytest"]
 FROM base AS prod
 COPY --from=deps /opt/venv /opt/venv
 COPY app ./app
+# So a release can apply its own migrations: `alembic upgrade head`.
+COPY alembic.ini ./
+COPY migrations ./migrations
 RUN useradd --system --uid 10001 --no-create-home appuser
 USER appuser
 EXPOSE 8000

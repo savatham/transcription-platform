@@ -15,7 +15,7 @@ An enterprise-grade transcription workflow application, developed with AI assist
 | Speech recognition | Deepgram, behind our own adapter interface | **Chosen by owner** |
 | Repository, requirements, CI | GitHub, GitHub Issues, GitHub Actions | **Chosen by owner** |
 | Deployment packaging | Docker | **Chosen by owner** |
-| Database | PostgreSQL, SQLAlchemy, Alembic | Proposed |
+| Database | PostgreSQL, SQLAlchemy (synchronous, `psycopg` 3 driver), Alembic | **Accepted by owner** (2026-12-22) |
 | Background jobs | Redis-based queue (Arq or Celery) **or** PostgreSQL-backed queue | Proposed, needs its own ADR |
 | Object storage | S3-compatible (MinIO locally) | Proposed, needs its own ADR |
 | Authentication | OIDC/SSO | Proposed, needs its own ADR |

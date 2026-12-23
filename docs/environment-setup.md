@@ -29,12 +29,15 @@ Possible if you prefer to stay in Windows.
 3. Run `npm run ...` from the same terminal you launch `claude` from. Line endings are forced to LF by `.gitattributes`, so Docker images and scripts keep working.
 4. Keep the repo on a local NTFS drive (not a network share or synced folder such as OneDrive).
 
+If PostgreSQL is already installed on your machine it probably uses port 5432. Set `POSTGRES_HOST_PORT=5433` in `.env` before `npm run up`.
+
 > Not yet verified on a real Windows machine. If a step fails, note it in `docs/lessons-learned.md` and fix the doc.
 
 ## One-time project setup
 ```bash
 cp .env.example .env              # PowerShell: Copy-Item .env.example .env
 npm run up                        # builds and starts postgres, backend and frontend; waits until healthy
+npm run migrate                   # creates or updates the database tables
 npm run lint && npm run test
 npm run e2e:setup && npm run e2e
 ```
