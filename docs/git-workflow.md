@@ -1,5 +1,17 @@
 # Git and GitHub workflow
 
+## Setup phase: direct pushes to `main` (temporary)
+Agreed 2026-12-23. Until the first feature slice starts, setup work is committed straight to `main` without a PR. This section overrides the PR, branch and branch protection rules here and in the other docs. Everything else still applies, including human approval of the plan.
+
+Before every push:
+1. `npm run lint`, `npm run test` and `npm run e2e` pass locally in Docker (for a docs-only change, read the diff instead).
+2. The `code-reviewer` agent has reviewed any code change and Blockers are fixed.
+3. `git diff --name-status origin/main -- backend/migrations/versions` lists only added files (`A`). CI runs this check on PRs only.
+
+After every push, check the CI run on `main`. If it is red, fixing it comes before any other work. Evidence that would go in a PR goes in the commit body.
+
+**This ends when the first feature slice starts:** delete this section and its mentions in `CLAUDE.md` and `definition-of-done.md`, then turn on the branch protection below.
+
 ## Branching
 Trunk-based: `main` is always releasable. Work happens on short-lived branches from `main`, merged by PR (squash or rebase merge, never long-lived).
 Names: `feat/<issue>-<slug>`, `fix/<issue>-<slug>`, `chore/<slug>`, `docs/<slug>`.

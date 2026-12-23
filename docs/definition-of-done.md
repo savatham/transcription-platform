@@ -2,6 +2,8 @@
 
 A slice is done only when every applicable item is true **and evidenced in the PR**.
 
+During the setup phase there are no PRs; see [git-workflow.md](git-workflow.md) for what replaces the PR items.
+
 - [ ] Acceptance criteria from the issue each have a verdict (pass) from a real run (`/human-test`).
 - [ ] The slice works end to end through every layer it touches (UI, API, data), not just in isolation.
 - [ ] `npm run lint` and `npm run test` pass; `npm run e2e` passes when a flow or UI changed.
