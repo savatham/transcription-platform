@@ -58,6 +58,7 @@ services:
       <<: *database-env
     volumes:
       - ./backend:/app
+      - ./contract:/contract
     depends_on:
       postgres:
         condition: service_healthy
@@ -82,6 +83,7 @@ services:
     volumes:
       # Only src, so formatting reaches your files while build output (written as root) stays inside.
       - ./frontend/src:/app/src
+      - ./contract:/contract:ro
 
 volumes:
   pgdata:

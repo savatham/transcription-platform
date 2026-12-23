@@ -18,6 +18,7 @@
     "fmt:backend": "docker compose --profile tools run --build --rm backend-tools ruff format .",
     "fmt:frontend": "docker compose --profile tools run --build --rm frontend-tools npm run format",
     "fmt:fix": "docker compose --profile tools run --build --rm backend-tools ruff check --fix .",
+    "api:generate": "docker compose --profile tools run --build --rm --no-deps backend-tools python -m app.api.contract && docker compose --profile tools run --build --rm frontend-tools npm run api:generate",
     "migrate": "docker compose --profile tools run --build --rm backend-tools alembic upgrade head",
     "e2e:setup": "npm --prefix e2e ci && npm --prefix e2e exec playwright install chromium",
     "e2e": "npm --prefix e2e test"
