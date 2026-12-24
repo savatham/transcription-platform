@@ -6,8 +6,9 @@ Claude reads only the page relevant to the current task. Humans: start with the 
 |---|---|
 | [environment-setup.md](environment-setup.md) | Setting up a machine (Windows, WSL, macOS, Linux) |
 | [ai-dev-workflow.md](ai-dev-workflow.md) | Understanding how work moves from issue to merge |
-| [requirements/product-brief.md](requirements/product-brief.md) | Defining what the product must do (fill this in first) |
-| [backlog-bootstrap.md](backlog-bootstrap.md) | Deciding the first issues to create |
+| [requirements/product-brief.md](requirements/product-brief.md) | Checking what the product must do, and what is still assumed |
+| [backlog/](backlog/README.md) | Seeing what gets built next, with links to the GitHub issues |
+| [backlog-bootstrap.md](backlog-bootstrap.md) | The original setup slices (history) |
 | [architecture.md](architecture.md) | Designing or changing how components fit together |
 | [database-design.md](database-design.md) | Touching the data model |
 | [job-workflow-states.md](job-workflow-states.md) | Touching the transcription job lifecycle |

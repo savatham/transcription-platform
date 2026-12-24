@@ -1,6 +1,6 @@
 # Bootstrap backlog (Milestone 0)
 
-Suggested first issues, in order. Product features come after these, derived from the [product brief](requirements/product-brief.md) with `/break-down-requirement`. Write each as a GitHub Issue with the feature template; a human sets `status:ready`.
+Suggested first issues, in order. Product features come after these, derived from the [product brief](requirements/product-brief.md) with `/break-down-requirement`. Write each as a GitHub Issue with the feature template; a human moves its card to Ready.
 
 ## Human tasks (no AI needed)
 1. Create the GitHub repository and push this scaffold.
@@ -11,6 +11,8 @@ Suggested first issues, in order. Product features come after these, derived fro
 6. Create the fine-grained GitHub token and set `GITHUB_MCP_PAT`.
 
 ## Platform slices
+Slices 1 to 4 are done. From slice 5 on, [backlog/](backlog/README.md) replaces this table.
+
 | # | Slice | Outcome | Needs ADR |
 |---|---|---|---|
 | 1 | Verify the scaffold in CI | CI is green on `main`; fix anything the first real run reveals (Docker build, actions, e2e) | |
