@@ -12,6 +12,15 @@ from app.main import create_app
         ({"POSTGRES_PORT": "99999"}, "postgres_port"),
         ({"ENVIRONMENT": "production", "POSTGRES_PASSWORD": ""}, "POSTGRES_PASSWORD"),
         ({"ENVIRONMENT": "staging", "POSTGRES_PASSWORD": "local-dev-only"}, "POSTGRES_PASSWORD"),
+        (
+            {
+                "ENVIRONMENT": "production",
+                "POSTGRES_PASSWORD": "a-real-password",
+                "SMTP_SECURITY": "none",
+            },
+            "SMTP_SECURITY",
+        ),
+        ({"SMTP_USERNAME": "me", "SMTP_SECURITY": "none"}, "SMTP_SECURITY"),
     ],
 )
 def test_the_app_refuses_to_start_with_unsafe_settings(
@@ -33,5 +42,6 @@ def test_the_app_starts_in_production_with_a_real_password(
 ) -> None:
     monkeypatch.setenv("ENVIRONMENT", "production")
     monkeypatch.setenv("POSTGRES_PASSWORD", "a-real-password")
+    monkeypatch.setenv("SMTP_SECURITY", "starttls")
 
     assert create_app()

@@ -8,6 +8,7 @@ from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 from app.db.base import Base
+from app.modules.accounts import models as accounts_models  # noqa: F401
 
 # Import every module's models here so autogenerate and `alembic check` can see their tables.
 target_metadata = Base.metadata

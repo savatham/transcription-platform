@@ -1,8 +1,11 @@
 """Gives integration tests a real PostgreSQL database, created empty and dropped afterwards."""
 
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from sqlalchemy import URL, Engine, create_engine, text
 from sqlalchemy.pool import NullPool
 
@@ -38,3 +41,13 @@ def empty_database() -> Iterator[Engine]:
     engine = create_engine(url, poolclass=NullPool)
     yield engine
     _drop(admin, name)
+
+
+@pytest.fixture
+def database(empty_database: Engine) -> Engine:
+    """A test database with all tables."""
+    config = Config(Path(__file__).parents[2] / "alembic.ini")
+    with empty_database.connect() as connection:
+        config.attributes["connection"] = connection
+        command.upgrade(config, "head")
+    return empty_database

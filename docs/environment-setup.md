@@ -41,7 +41,10 @@ npm run migrate                   # creates or updates the database tables
 npm run lint && npm run test
 npm run e2e:setup && npm run e2e
 ```
-App: http://127.0.0.1:3000 · API docs: http://127.0.0.1:8000/api/docs
+App: http://127.0.0.1:3000 · API docs: http://127.0.0.1:8000/api/docs · Test inbox: http://127.0.0.1:8025
+
+### Sending real emails
+By default every email lands in the test inbox and is not delivered. To send real ones, fill in the `SMTP_*` and `EMAIL_FROM` lines in `.env` (see `.env.example`), then run `npm run up` again. For Gmail, turn on 2-step verification and create an app password; your normal password will not work.
 
 ## Connect Claude Code to GitHub
 1. Create a fine-grained token as described in [mcp-and-tools.md](mcp-and-tools.md).
