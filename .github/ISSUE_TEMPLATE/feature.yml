@@ -1,11 +1,11 @@
 name: Feature slice
 description: One small, independently testable piece of work
-labels: ["type:feature", "status:draft"]
+labels: ["type:feature"]
 body:
   - type: markdown
     attributes:
       value: |
-        Keep it to one user-visible outcome, about a day of work. A maintainer changes the label to `status:ready` after review. Only `status:ready` issues are implemented by AI.
+        Keep it to one user-visible outcome, about a day of work. After review, the owner moves its card to Ready on the project board. Only Ready issues are implemented by AI.
   - type: textarea
     id: outcome
     attributes:

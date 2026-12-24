@@ -23,27 +23,24 @@ Conventional commits: `feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`, 
 One slice per PR, linked to its issue, filled from the template with real evidence. Target under ~400 changed lines. Draft PRs are fine for early review.
 
 ## Requirements live in GitHub Issues
-| Label | Meaning |
-|---|---|
-| `type:feature` · `type:bug` · `type:chore` | Kind of work |
-| `status:draft` | Written, not yet reviewed. **AI does not start these.** |
-| `status:ready` | A human reviewed it; criteria are clear; AI may implement |
-| `status:blocked` | Waiting on a decision or another issue |
-| `size:s` · `size:m` | Slice size. Anything bigger should be split. |
+Work is tracked on the [project board](https://github.com/users/savatham/projects/3) (private). Cards in a column are in build order, top first.
 
-Lifecycle: `draft` → (human review) → `ready` → PR opened → merged → issue closed by `Closes #n`. Only maintainers can apply `status:ready`. This is a security control as much as a process step: it stops untrusted issue text from steering the AI (see [security.md](security.md)).
+| Column | Meaning | Who moves a card here |
+|---|---|---|
+| Backlog | Written, not yet approved. **AI does not start these.** | Anyone; new issues start here |
+| Ready | Reviewed; criteria are clear; AI may plan it | **Only the owner** |
+| In Progress | Plan approved, being built | AI |
+| Code Review | Built, under independent review | AI |
+| Ready for QA | Review passed | AI |
+| QA in Progress | Being tested against the acceptance criteria | AI |
+| Rework | Review or testing found a problem | AI or owner |
+| Done | Merged; the issue closes and the card moves by itself | Owner, by merging |
 
-Create the labels once (works in PowerShell, Bash, and WSL):
-```
-gh label create "type:feature" --color 1d76db
-gh label create "type:bug" --color d73a4a
-gh label create "type:chore" --color cfd3d7
-gh label create "status:draft" --color fbca04
-gh label create "status:ready" --color 0e8a16
-gh label create "status:blocked" --color b60205
-gh label create "size:s" --color c5def5
-gh label create "size:m" --color c5def5
-```
+An Epic stays in Backlog until its first issue starts, then In Progress until its last issue is Done.
+
+The Ready column is a security control as much as a process step: it stops untrusted issue text from steering the AI (see [security.md](security.md)). If a card is in Ready and the owner has not mentioned it, the AI asks before planning.
+
+**Work type** (a field on the board): Epic, Feature, User Story, Task, Bug or Enhancement. Labels `size:s` and `size:m` give the slice size; anything bigger should be split.
 
 ## Branch protection for `main` (repository settings)
 - Require a pull request before merging; require at least 1 approval (a human); dismiss stale approvals on new commits.

@@ -19,7 +19,7 @@ npm run down
 Then start Claude Code in this folder: `claude`.
 
 ## How work flows
-1. A requirement is written as a GitHub Issue (small slice, acceptance criteria). A human labels it `status:ready`.
+1. A requirement is written as a GitHub Issue (small slice, acceptance criteria). A human moves its card to **Ready** on the project board.
 2. `/new-feature <issue>`: plan → **human approves** → build → test → independent review → PR.
 3. Bugs go through `/fix-bug`: reproduce, prove failing, fix, prove passing, regression.
 4. A human merges. Repeat with the next slice.

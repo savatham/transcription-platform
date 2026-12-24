@@ -5,7 +5,7 @@
 ```mermaid
 flowchart LR
   A[Requirement<br/>GitHub Issue] --> B[Break down<br/>/break-down-requirement]
-  B --> C{Human review<br/>label status:ready}
+  B --> C{Human review<br/>move card to Ready}
   C --> D[Plan<br/>planner agent]
   D --> E{Human approves plan}
   E --> F[Build<br/>contract → data → backend → frontend]
@@ -16,7 +16,7 @@ flowchart LR
   J --> K[Next slice]
 ```
 
-**Human gates (never skipped):** marking an issue `status:ready`, approving the plan, merging the PR, anything that deploys. Everything between the gates the AI does, with evidence.
+**Human gates (never skipped):** moving a card to Ready, approving the plan, merging the PR, anything that deploys. Everything between the gates the AI does, with evidence.
 
 ## Why slices are small
 A slice is one user-visible outcome, about a day, diff under ~400 lines. Small slices keep the AI's context focused, make review real, and make a wrong turn cheap to undo. Integration is continuous: each slice merges to `main` working end to end. There is no big "integrate all the pieces" phase at the end, because that is where large AI-built projects fail. The first slice is a thin walking skeleton through every layer; later slices add depth.

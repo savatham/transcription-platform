@@ -15,7 +15,7 @@ Input: `$ARGUMENTS` (an epic issue number, or pasted requirement text).
 3. Order the slices. Slice 1 is the thinnest end-to-end path (a walking skeleton). Later slices add depth, edge cases, and polish. Mark dependencies.
 4. Check each slice: one outcome, about a day of work, diff under ~400 lines, testable by a human in a few minutes. If not, split again.
 5. Present a table for approval: `#`, title, outcome, depends on, size (S/M), risk.
-6. After approval, write each slice using the format below and create it with `gh issue create --label "status:draft" --label "type:feature"` (the command will ask for permission). Link them to the epic.
+6. After approval, write each slice using the format below and create it with `gh issue create --project "Transcription Platform"` (the command will ask for permission). Set its Work type and leave it in Backlog. Add it as a sub-issue of the epic.
 
 ## Issue body format
 - **Outcome** — one sentence from the user's point of view.
@@ -26,6 +26,6 @@ Input: `$ARGUMENTS` (an epic issue number, or pasted requirement text).
 - **Depends on** — issue numbers.
 
 ## Rules
-- Never apply `status:ready`. A human reviews each draft and flips it. That label is the gate that lets AI start work.
+- Never move a card to Ready. The owner reviews each draft and moves it. That column is the gate that lets AI start work.
 - Do not invent requirements. Put unknowns in an "Open questions" section.
 - Include non-functional slices when they are real work: auth, audit trail, retention and deletion, cost limits, observability.
