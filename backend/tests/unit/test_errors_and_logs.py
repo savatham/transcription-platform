@@ -1,13 +1,20 @@
 import json
 import logging
+import sys
 from collections.abc import Iterator
 
+import psycopg
 import pytest
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 from sqlalchemy.exc import IntegrityError
+from starlette.requests import ClientDisconnect
 
+from app.core.config import get_settings
+from app.core.logging import JsonFormatter, configure_logging
+from app.db.session import get_engine
 from app.main import create_app
 
 PRIVATE_TEXT = "patient-jane-doe"
@@ -15,13 +22,6 @@ PRIVATE_TEXT = "patient-jane-doe"
 
 class Note(BaseModel):
     number: int
-
-
-@pytest.fixture(autouse=True)
-def restore_log_handlers() -> Iterator[None]:
-    handlers = logging.getLogger().handlers[:]
-    yield
-    logging.getLogger().handlers[:] = handlers
 
 
 def app_with_failing_routes() -> FastAPI:
@@ -48,6 +48,14 @@ def app_with_failing_routes() -> FastAPI:
     @app.get("/bad-output", response_model=Note)
     def bad_output() -> dict[str, str]:
         return {"number": PRIVATE_TEXT}
+
+    @app.get("/breaks-midway")
+    def breaks_midway() -> StreamingResponse:
+        def parts() -> Iterator[str]:
+            yield "first part"
+            raise RuntimeError("disk failed")
+
+        return StreamingResponse(parts())
 
     return app
 
@@ -118,3 +126,69 @@ def test_request_ids_are_unique_and_never_taken_from_the_client() -> None:
 
     assert len(ids) == 2
     assert "forged" not in ids
+
+
+def test_a_response_that_breaks_midway_never_looks_complete(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    client = TestClient(app_with_failing_routes())
+
+    with pytest.raises(RuntimeError, match="disk failed"):
+        client.get("/breaks-midway")
+
+    messages = [line["message"] for line in app_logs(capsys)]
+    assert messages == ["Unhandled error", "Request finished"]
+
+
+def test_a_client_that_leaves_is_not_logged_as_a_crash(capsys: pytest.CaptureFixture[str]) -> None:
+    app = create_app()
+
+    @app.post("/upload")
+    async def upload(request: Request) -> None:
+        raise ClientDisconnect
+
+    TestClient(app, raise_server_exceptions=False).post("/upload")
+
+    logs = app_logs(capsys)
+    assert [line["message"] for line in logs] == ["Client disconnected", "Request finished"]
+    assert {line["level"] for line in logs} == {"INFO"}
+
+
+def test_requests_are_logged_at_every_level(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("LOG_LEVEL", "ERROR")
+    get_settings.cache_clear()
+
+    TestClient(create_app()).get("/api/v1/health")
+
+    assert [line["message"] for line in app_logs(capsys)] == ["Request finished"]
+
+
+def test_the_web_server_logs_json_and_no_query_strings(capsys: pytest.CaptureFixture[str]) -> None:
+    for name in ("uvicorn", "uvicorn.access"):
+        logging.getLogger(name).addHandler(logging.StreamHandler(sys.stdout))
+
+    configure_logging("INFO")
+    logging.getLogger("uvicorn.error").info("Started")
+    logging.getLogger("uvicorn.access").info("GET /?token=%s", PRIVATE_TEXT)
+
+    [line] = capsys.readouterr().out.splitlines()
+    assert json.loads(line)["message"] == "Started"
+
+
+def formatted(error: Exception) -> str:
+    record = logging.LogRecord("app", logging.ERROR, "", 0, "x", None, (type(error), error, None))
+    return JsonFormatter().format(record)
+
+
+def test_text_that_cannot_be_encoded_is_still_logged() -> None:
+    assert formatted(RuntimeError("bad \ud800 name")).encode("utf-8")
+
+
+def test_a_failed_database_connection_is_explained() -> None:
+    assert "connection refused" in formatted(psycopg.OperationalError("connection refused"))
+
+
+def test_sql_errors_do_not_quote_their_parameters() -> None:
+    assert get_engine().hide_parameters

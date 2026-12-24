@@ -1,17 +1,7 @@
-from collections.abc import Iterator
-
 import pytest
 from pydantic import ValidationError
 
-from app.core.config import get_settings
 from app.main import create_app
-
-
-@pytest.fixture(autouse=True)
-def fresh_settings() -> Iterator[None]:
-    get_settings.cache_clear()
-    yield
-    get_settings.cache_clear()
 
 
 @pytest.mark.parametrize(

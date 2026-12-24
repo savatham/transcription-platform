@@ -5,14 +5,15 @@ import time
 from uuid import uuid4
 
 from starlette.datastructures import MutableHeaders
+from starlette.requests import ClientDisconnect
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.errors import internal_error_response
-from app.core.logging import request_id_var
+from app.core.logging import REQUEST_LOGGER, request_id_var
 
 REQUEST_ID_HEADER = "X-Request-ID"
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger(REQUEST_LOGGER)
 
 
 class RequestContextMiddleware:
@@ -42,6 +43,9 @@ class RequestContextMiddleware:
 
         try:
             await self.app(scope, receive, send_with_id)
+        except ClientDisconnect:
+            # Normal, for example a cancelled upload. Nobody is left to answer.
+            logger.info("Client disconnected")
         except Exception:
             logger.exception("Unhandled error")
             if status is not None:

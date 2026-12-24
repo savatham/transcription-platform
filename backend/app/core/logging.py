@@ -12,10 +12,12 @@ from fastapi.exceptions import ValidationException
 from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
+REQUEST_LOGGER = "app.request"
+
 request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
 
 # The messages of these errors quote the rejected data, which may be personal or a transcript.
-_ERRORS_QUOTING_DATA = (ValidationError, ValidationException, SQLAlchemyError, psycopg.Error)
+_ERRORS_QUOTING_DATA = (ValidationError, ValidationException, SQLAlchemyError)
 
 
 def describe_exception(error: BaseException) -> str:
@@ -29,10 +31,20 @@ def describe_exception(error: BaseException) -> str:
     return "\nwhich led to:\n".join(_describe_one(item) for item in reversed(chain))
 
 
+def _safe_message(error: BaseException) -> str:
+    if isinstance(error, psycopg.OperationalError) and error.sqlstate is None:
+        return str(error)  # Could not connect: names the server and the reason, never row data.
+    if isinstance(error, psycopg.Error):
+        table, constraint = error.diag.table_name, error.diag.constraint_name
+        return f"(message hidden) sqlstate={error.sqlstate} table={table} constraint={constraint}"
+    if isinstance(error, _ERRORS_QUOTING_DATA):
+        return "(message hidden)"
+    return str(error)
+
+
 def _describe_one(error: BaseException) -> str:
     name = f"{type(error).__module__}.{type(error).__qualname__}"
-    message = "(message hidden)" if isinstance(error, _ERRORS_QUOTING_DATA) else str(error)
-    lines = [*traceback.format_tb(error.__traceback__), f"{name}: {message}"]
+    lines = [*traceback.format_tb(error.__traceback__), f"{name}: {_safe_message(error)}"]
     if isinstance(error, BaseExceptionGroup):
         lines += [f"\ncontains:\n{describe_exception(item)}" for item in error.exceptions]
     return "".join(lines)
@@ -52,7 +64,7 @@ class JsonFormatter(logging.Formatter):
         }
         if record.exc_info and record.exc_info[1]:
             entry["error"] = describe_exception(record.exc_info[1])
-        return json.dumps(entry, ensure_ascii=False, default=str)
+        return json.dumps(entry, default=str)
 
 
 class _AppHandler(logging.StreamHandler):  # type: ignore[type-arg]  # not generic at runtime
@@ -67,6 +79,8 @@ def configure_logging(level: str) -> None:
     handler.setFormatter(JsonFormatter())
     root.addHandler(handler)
     root.setLevel(level)
+    # Requests are always recorded, also when the level hides other information.
+    logging.getLogger(REQUEST_LOGGER).setLevel(logging.INFO)
 
     # Uvicorn installs its own plain-text handlers before it loads the app.
     for name in ("uvicorn", "uvicorn.error"):
