@@ -31,7 +31,7 @@ flowchart LR
 | Object storage | Audio files and large artefacts | Hold business state |
 
 ## Main flow: upload to approved transcript
-1. User chooses a file. The client validates type and size, then uploads (directly to storage with a short-lived signed URL, or through the API for small files).
+1. User chooses a file. The client validates type and size, then uploads directly to storage with a short-lived signed URL.
 2. API stores a `media_file`, creates a `transcription_job` in state `uploaded`, moves it to `queued`, returns the job ID.
 3. A worker takes the job, marks it `processing`, and calls the ASR adapter, which submits the audio to Deepgram asynchronously with a callback URL.
 4. Deepgram calls the webhook. The API verifies it, stores the transcript, and moves the job to `transcribed`. A reconciliation job covers callbacks that never arrive.
@@ -52,7 +52,7 @@ States and transitions: [job-workflow-states.md](job-workflow-states.md).
 ## Open decisions (each needs an ADR)
 1. Authentication: OIDC/SSO provider vs built-in accounts. Enterprise default: SSO.
 2. Job queue: Redis with Arq/Celery vs a PostgreSQL-backed queue (fewer moving parts at low volume).
-3. Object storage: S3-compatible service; which cloud.
+3. Object storage: which S3-compatible cloud service.
 4. Browser-to-API path: Next.js rewrites to a single origin (simpler cookies and CORS) vs direct calls.
 5. Deployment target (container service, VM, Kubernetes) and environments.
 6. Live (streaming) transcription: in scope or not. It changes the architecture (WebSockets), so decide early.

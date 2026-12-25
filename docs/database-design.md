@@ -46,10 +46,11 @@ erDiagram
     timestamptz created_at "forgotten after the window" }
   MEDIA_FILE { uuid id PK
     uuid owner_id FK
-    text storage_key
+    text storage_key "never contains the file name"
     text original_filename
     text content_type
     bigint size_bytes
+    timestamptz uploaded_at "null until it has arrived and passed the checks"
     numeric duration_seconds }
   TRANSCRIPTION_JOB { uuid id PK
     uuid media_file_id FK

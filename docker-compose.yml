@@ -1,6 +1,6 @@
 name: transcription-platform
 
-# Redis and object storage (MinIO) are added by the slices that need them, each with an ADR.
+# The background job queue is added by the slice that needs it, with an ADR.
 
 # How the backend containers reach the postgres service.
 x-database-env: &database-env
@@ -9,6 +9,13 @@ x-database-env: &database-env
   POSTGRES_USER: ${POSTGRES_USER:-app}
   POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
   POSTGRES_DB: ${POSTGRES_DB:-transcription}
+
+# How the backend containers, and the browser, reach the storage service.
+x-storage-env: &storage-env
+  S3_ENDPOINT_URL: http://storage:8333
+  S3_PUBLIC_URL: http://127.0.0.1:8333
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-local-dev-only}
+  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-local-dev-only}
 
 services:
   postgres:
@@ -36,7 +43,7 @@ services:
       - path: .env
         required: false
     environment:
-      <<: *database-env
+      <<: [*database-env, *storage-env]
       ENVIRONMENT: ${ENVIRONMENT:-local}
       # The test inbox, unless .env names a real email service.
       SMTP_HOST: ${SMTP_HOST:-mailpit}
@@ -46,6 +53,28 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      storage:
+        condition: service_healthy
+
+  # File storage for development (SeaweedFS). It speaks the same language as Amazon S3.
+  storage:
+    image: chrislusf/seaweedfs:4.59
+    # Only our own pages may upload from a browser. The bucket is created by the first upload.
+    command: >-
+      server -dir=/data -s3 -s3.allowedOrigins=http://127.0.0.1:3000,http://localhost:3000
+      -volume.max=0 -master.volumeSizeLimitMB=1024
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-local-dev-only}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-local-dev-only}
+    ports:
+      - "127.0.0.1:8333:8333"
+    volumes:
+      - media:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8333/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
 
   # Test inbox for development: catches every email instead of delivering it.
   # Read them at http://127.0.0.1:8025
@@ -66,12 +95,16 @@ services:
       - path: .env
         required: false
     environment:
-      <<: *database-env
+      <<: [*database-env, *storage-env]
+      # Tests run inside Docker, so they use the storage's inside address for links too.
+      S3_PUBLIC_URL: http://storage:8333
     volumes:
       - ./backend:/app
       - ./contract:/contract
     depends_on:
       postgres:
+        condition: service_healthy
+      storage:
         condition: service_healthy
 
   frontend:
@@ -98,3 +131,4 @@ services:
 
 volumes:
   pgdata:
+  media:

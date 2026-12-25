@@ -43,6 +43,9 @@ npm run e2e:setup && npm run e2e
 ```
 App: http://127.0.0.1:3000 · API docs: http://127.0.0.1:8000/api/docs · Test inbox: http://127.0.0.1:8025
 
+### Stored files
+Uploaded files are kept in the Docker volume `media`, by the `storage` service (SeaweedFS). `npm run down` keeps them; `docker compose down -v` deletes them together with the database.
+
 ### Sending real emails
 By default every email lands in the test inbox and is not delivered. To send real ones, fill in the `SMTP_*` and `EMAIL_FROM` lines in `.env` (see `.env.example`), then run `npm run up` again. For Gmail, turn on 2-step verification and create an app password; your normal password will not work.
 

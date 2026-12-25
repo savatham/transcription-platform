@@ -1,6 +1,6 @@
 import json
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from threading import BoundedSemaphore
@@ -14,23 +14,14 @@ from httpx2 import Response
 from sqlalchemy import Engine, event, select, update
 from sqlalchemy.orm import Session
 
-from app.core.config import Settings, get_settings
-from app.db.session import get_session
 from app.integrations.email import Email, EmailNotSent, get_email_sender
-from app.main import create_app
 from app.modules.accounts import passwords, router, service, verification
 from app.modules.accounts.models import EmailVerification, SignInAttempt, SignInSession, User
+from tests.integration.conftest import NewBrowser
 
 EMAIL, PASSWORD = "jane@example.com", "correct horse battery"
 CREDENTIALS = {"email": EMAIL, "password": PASSWORD}
 WRONG = {"email": EMAIL, "password": "not the password"}
-
-NewBrowser = Callable[..., TestClient]
-
-
-@pytest.fixture
-def inbox() -> list[Email]:
-    return []
 
 
 def sign_up(browser: TestClient, inbox: list[Email], body: dict[str, str] = CREDENTIALS) -> None:
@@ -55,24 +46,6 @@ def code_in(email: Email) -> str:
     found = re.search(r"Your code is: (\S+)", email.text)
     assert found
     return found[1]
-
-
-@pytest.fixture
-def new_browser(database: Engine, inbox: list[Email]) -> NewBrowser:
-    """Each call returns a client with its own cookies, all sharing one database."""
-
-    def open_browser(**settings: object) -> TestClient:
-        def session() -> Iterator[Session]:
-            with Session(database) as db:
-                yield db
-
-        app = create_app()
-        app.dependency_overrides[get_session] = session
-        app.dependency_overrides[get_email_sender] = lambda: inbox.append
-        app.dependency_overrides[get_settings] = lambda: Settings().model_copy(update=settings)
-        return TestClient(app)
-
-    return open_browser
 
 
 def code(response: Response) -> object:

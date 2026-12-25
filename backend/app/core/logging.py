@@ -82,6 +82,10 @@ def configure_logging(level: str) -> None:
     # Requests are always recorded, also when the level hides other information.
     logging.getLogger(REQUEST_LOGGER).setLevel(logging.INFO)
 
+    # At DEBUG these write down storage addresses, which contain user IDs.
+    for name in ("boto3", "botocore", "urllib3"):
+        logging.getLogger(name).setLevel(logging.INFO)
+
     # Uvicorn installs its own plain-text handlers before it loads the app.
     for name in ("uvicorn", "uvicorn.error"):
         logging.getLogger(name).handlers.clear()
