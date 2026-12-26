@@ -130,7 +130,7 @@ test("a user opens, plays, renames, downloads and deletes a file", async ({ page
   await choose(page, "talk.wav", wav(320_044));
   const row = page.getByRole("row", { name: /talk\.wav/ });
   await expect(row).toContainText("#1");
-  await expect(row).toContainText("Ready", { timeout: 20_000 });
+  await expect(row).toContainText("Ready to transcribe", { timeout: 20_000 });
 
   await row.getByRole("link", { name: "talk.wav" }).click();
   await expect(page.getByRole("heading", { name: "talk.wav" })).toBeVisible();
@@ -199,7 +199,7 @@ test("the recording can be loaded again after the connection was lost", async ({
 }) => {
   await signUpAsNewUser(page, request);
   await choose(page, "talk.wav", wav(320_044));
-  await expect(page.getByRole("row", { name: /talk\.wav/ })).toContainText("Ready", {
+  await expect(page.getByRole("row", { name: /talk\.wav/ })).toContainText("Ready to transcribe", {
     timeout: 20_000,
   });
   await page.route(/:8333\//, (route) => route.abort());
@@ -211,4 +211,49 @@ test("the recording can be loaded again after the connection was lost", async ({
 
   const player = page.getByLabel("Recording: talk.wav");
   await expect.poll(() => player.evaluate((a: HTMLAudioElement) => a.duration)).toBeGreaterThan(9);
+});
+
+test("a user transcribes two files and reads both", async ({ page, request }) => {
+  test.setTimeout(60_000); // two uploads and two transcriptions, one after the other
+  await signUpAsNewUser(page, request);
+  const row = (name: string) => page.getByRole("row", { name: new RegExp(name) });
+  for (const name of ["one.wav", "two.wav"]) {
+    await choose(page, name, wav(320_044));
+    await expect(row(name)).toContainText("Ready to transcribe", { timeout: 20_000 });
+  }
+
+  await page.getByRole("button", { name: "Transcribe: one.wav" }).dblclick();
+  // Nothing is reloaded by hand from here on.
+  await expect(row("one.wav")).toContainText(/Queued|Transcribing/);
+  await page.getByRole("button", { name: "Transcribe: two.wav" }).click();
+
+  for (const name of ["one.wav", "two.wav"]) {
+    await expect(row(name)).toContainText("Transcribed", { timeout: 30_000 });
+  }
+  for (const name of ["one.wav", "two.wav"]) {
+    await page.getByRole("link", { name }).click();
+    const transcript = page.getByRole("region", { name: "Transcript" });
+    await expect(transcript).toContainText("Test transcript.");
+    await expect(transcript.getByRole("listitem").first()).toContainText("Speaker 1 0:00");
+    await expect(transcript.getByRole("listitem").nth(1)).toContainText("Speaker 2");
+    await expect(transcript).toContainText("This is a test transcript, not what was really said.");
+    await page.getByRole("link", { name: "All files" }).click();
+  }
+});
+
+test("a failed transcription says why and can be tried again", async ({ page, request }) => {
+  await signUpAsNewUser(page, request);
+  await choose(page, "short.wav", wav(16_044)); // half a second, which the test engine refuses
+  const row = page.getByRole("row", { name: /short\.wav/ });
+  await expect(row).toContainText("Ready to transcribe", { timeout: 20_000 });
+  await page.getByRole("link", { name: "short.wav" }).click();
+  const transcript = page.getByRole("region", { name: "Transcript" });
+  const retry = page.getByRole("button", { name: "Try again: short.wav" });
+
+  await page.getByRole("button", { name: "Transcribe: short.wav" }).click();
+  await expect(transcript).toContainText("This recording is too short", { timeout: 20_000 });
+  await retry.click();
+
+  await expect(transcript).toContainText("We are working on it.");
+  await expect(retry).toBeVisible({ timeout: 20_000 });
 });

@@ -32,9 +32,9 @@ flowchart LR
 
 ## Main flow: upload to approved transcript
 1. User chooses a file. The client validates type and size, then uploads directly to storage with a short-lived signed URL.
-2. API stores a `media_file`, creates a `transcription_job` in state `uploaded`, moves it to `queued`, returns the job ID.
-3. A worker takes the job, marks it `processing`, and calls the ASR adapter, which submits the audio to Deepgram asynchronously with a callback URL.
-4. Deepgram calls the webhook. The API verifies it, stores the transcript, and moves the job to `transcribed`. A reconciliation job covers callbacks that never arrive.
+2. API stores a `media_file`. A worker checks it and makes a compact audio copy.
+3. The user presses Transcribe. API creates one `transcription` for the file in state `queued`, together with its job.
+4. A worker takes the job, marks it `processing`, hands the audio copy to the ASR adapter, waits for the answer, stores the text and marks it `transcribed`. Only a fake adapter exists so far (Deepgram: #27).
 5. The UI shows status as it changes (polling first; server-sent events if needed).
 6. A reviewer opens the transcript (`in_review`), edits text and speaker labels with the audio alongside, every change audited, then approves.
 7. An approved transcript can be exported (formats to be defined in the product brief).

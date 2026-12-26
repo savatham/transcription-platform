@@ -43,6 +43,10 @@ def enqueue(db: Session, kind: str, subject_id: UUID, run_after: datetime | None
     repository.add_job(db, kind, subject_id, run_after or datetime.now(UTC))
 
 
+def is_unfinished(db: Session, kind: str, subject_id: UUID) -> bool:
+    return repository.exists(db, kind, subject_id)
+
+
 def run_next(engine: Engine, handlers: Mapping[str, Handler]) -> bool:
     """Run one job that is due. Return False if there is none."""
     with Session(engine) as db:

@@ -3,14 +3,13 @@
 import logging
 from contextlib import suppress
 from pathlib import Path
-from shutil import rmtree
-from tempfile import TemporaryDirectory, gettempdir
 from uuid import UUID
 
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
+from app.core.scratch import scratch_folder
 from app.integrations.audio import NoSound, UnreadableAudio, make_compact_copy
 from app.integrations.storage import Storage, StorageUnavailable
 from app.modules.media import repository
@@ -19,8 +18,6 @@ from app.modules.media.models import FileStatus
 from app.modules.media.removal import prepared_key
 
 JOB_KIND = "prepare_media"
-
-_FOLDER_PREFIX = "prepare-media-"
 
 # Encoding can make a recording slightly longer.
 _TOLERANCE_SECONDS = 1
@@ -61,12 +58,6 @@ def prepare(engine: Engine, storage: Storage, settings: Settings, file_id: UUID)
             storage.delete(prepared)
 
 
-def remove_leftovers() -> None:
-    """Delete downloads that a killed worker left on this machine. Call before starting work."""
-    for folder in Path(gettempdir()).glob(f"{_FOLDER_PREFIX}*"):
-        rmtree(folder, ignore_errors=True)
-
-
 def give_up(engine: Engine, file_id: UUID) -> None:
     problem = "Something went wrong on our side while checking this file. Please upload it again."
     _save(engine, file_id, FileStatus.REFUSED, problem=problem)
@@ -79,7 +70,7 @@ def _check_and_copy(
     if file_type is None:
         raise Refused("This type of file is not supported.")
     limit = settings.max_audio_duration_seconds
-    with TemporaryDirectory(prefix=_FOLDER_PREFIX) as folder:
+    with scratch_folder() as folder:
         source, target = Path(folder, "original"), Path(folder, "prepared")
         storage.download(original, source)
         try:

@@ -27,6 +27,11 @@ def find_job(db: Session, id: UUID) -> Job | None:
     return db.get(Job, id)
 
 
+def exists(db: Session, kind: str, subject_id: UUID) -> bool:
+    query = select(Job.id).where(Job.kind == kind, Job.subject_id == subject_id)
+    return db.scalar(query) is not None
+
+
 def try_claim(connection: Connection, id: UUID) -> bool:
     """Claim a job until `release`, or until this connection ends, however that happens."""
     key = func.hashtextextended(str(id), 0)

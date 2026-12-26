@@ -14,6 +14,8 @@ The job state machine is the core of the workflow. Implement transitions in one 
 | `failed` | Ended with a safe, user-readable `failure_reason` and a `retryable` flag | `queued` (retry) |
 | `cancelled` | Stopped by the user | none |
 
+**Built so far (#26):** `queued`, `processing`, `transcribed` and `failed`, on the `transcriptions` table. The upload states are on `media_files`. Temporary failures are repeated by the job queue ([ADR 0004](decisions/0004-background-jobs-and-ffmpeg.md)) while the state stays `processing`. The rest of the table is planned.
+
 ## Rules
 - Illegal transitions raise a domain error. Cover every illegal pair with a table-driven unit test; this is the one place exhaustive unit tests are worth it.
 - Entering `processing` is idempotent: re-submitting must not create a second vendor request or a second charge.

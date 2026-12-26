@@ -64,6 +64,9 @@ class Settings(BaseSettings):
         "webm",
     ]
 
+    # The speech-to-text engine. The fake one is free and makes up the text.
+    asr_provider: Literal["fake"] = "fake"
+
     # Any S3-compatible storage. Blank addresses mean Amazon S3 itself, and blank keys mean the
     # identity of the machine the app runs on.
     s3_endpoint_url: str = "http://127.0.0.1:8333"
@@ -109,6 +112,12 @@ class Settings(BaseSettings):
             raise ValueError(
                 "SMTP_SECURITY must be starttls or tls outside local use, or with SMTP_USERNAME"
             )
+        return self
+
+    @model_validator(mode="after")
+    def require_real_transcripts_when_deployed(self) -> Self:
+        if self.environment != "local" and self.asr_provider == "fake":
+            raise ValueError("ASR_PROVIDER must not be fake outside local use")
         return self
 
     @property

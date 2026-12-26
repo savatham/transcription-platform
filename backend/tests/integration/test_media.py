@@ -16,7 +16,7 @@ from app.integrations.storage import S3Storage, get_storage
 from app.modules.jobs.models import Job
 from app.modules.media import removal
 from app.modules.media.models import MediaFile
-from tests.integration.conftest import NewBrowser, SignedIn
+from tests.integration.conftest import TEST_BUCKET, NewBrowser, SignedIn
 from tests.integration.uploads import finish, send, start
 
 MP3 = b"ID3" + b"\x00" * 97
@@ -158,7 +158,7 @@ def test_a_file_of_another_size_is_not_accepted(
     started = start(browser)
     with Session(database) as db:
         key = db.scalars(select(MediaFile.storage_key)).one()
-    storage._client.put_object(Bucket="test", Key=key, Body=MP3 + b"more")
+    storage._client.put_object(Bucket=TEST_BUCKET, Key=key, Body=MP3 + b"more")
 
     assert code(finish(browser, started)) == "upload_not_finished"
 
@@ -273,7 +273,7 @@ def test_a_deleted_file_disappears_at_once_and_from_the_storage(
     with Session(database) as db:
         file = db.scalars(select(MediaFile)).one()
     key, copy = file.storage_key, removal.prepared_key(file.storage_key)
-    storage._client.put_object(Bucket="test", Key=copy, Body=b"copy")
+    storage._client.put_object(Bucket=TEST_BUCKET, Key=copy, Body=b"copy")
 
     assert browser.delete(url).status_code == 204
 

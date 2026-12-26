@@ -35,6 +35,7 @@ SAFE = {
         ({"ENVIRONMENT": "local", "S3_SECRET_ACCESS_KEY": ""}, "S3_SECRET_ACCESS_KEY"),
         ({"S3_PUBLIC_URL": "http://files.example"}, "S3_PUBLIC_URL"),
         ({"S3_ENDPOINT_URL": "http://127.0.0.1:8333"}, "S3_ENDPOINT_URL"),
+        ({"ASR_PROVIDER": "fake"}, "ASR_PROVIDER"),
     ],
 )
 def test_the_app_refuses_to_start_with_unsafe_settings(
@@ -51,13 +52,18 @@ def test_the_app_refuses_to_start_with_unsafe_settings(
     assert "99999" not in str(error.value)
 
 
-def test_the_app_starts_in_production_with_safe_settings(
+def test_only_the_missing_real_engine_keeps_the_app_out_of_production(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     for name, value in SAFE.items():
         monkeypatch.setenv(name, value)
 
-    assert create_app()
+    # Must become "it starts" with the first real engine (#27).
+    with pytest.raises(ValidationError) as error:
+        create_app()
+    assert [problem["msg"] for problem in error.value.errors()] == [
+        "Value error, ASR_PROVIDER must not be fake outside local use"
+    ]
 
 
 def test_file_types_are_written_with_commas(monkeypatch: pytest.MonkeyPatch) -> None:
