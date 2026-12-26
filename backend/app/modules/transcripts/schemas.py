@@ -16,6 +16,12 @@ class TranscriptionStatusList(BaseModel):
     items: list[TranscriptionStatusResponse]
 
 
+class WordResponse(BaseModel):
+    text: str
+    start: Annotated[float, Field(description="Seconds from the start of the recording")]
+    end: float
+
+
 class SegmentResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -23,6 +29,7 @@ class SegmentResponse(BaseModel):
     text: str
     start_seconds: float
     end_seconds: float
+    words: list[WordResponse]
 
 
 class TranscriptionResponse(TranscriptionStatusResponse):

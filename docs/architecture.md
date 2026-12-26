@@ -35,7 +35,7 @@ flowchart LR
 2. API stores a `media_file`. A worker checks it and makes a compact audio copy.
 3. The user presses Transcribe. API creates one `transcription` for the file in state `queued`, together with its job.
 4. A worker takes the job, marks it `processing`, hands the audio copy to the ASR adapter, waits for the answer, stores the text and marks it `transcribed`. Only a fake adapter exists so far (Deepgram: #27).
-5. The UI shows status as it changes (polling first; server-sent events if needed).
+5. The UI shows status as it changes (polling first; server-sent events if needed). The file page plays the recording and moves a ball over the words, always from the player's own position, so the two cannot drift apart.
 6. A reviewer opens the transcript (`in_review`), edits text and speaker labels with the audio alongside, every change audited, then approves.
 7. An approved transcript can be exported (formats to be defined in the product brief).
 

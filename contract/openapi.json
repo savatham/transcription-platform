@@ -1223,6 +1223,13 @@
           "end_seconds": {
             "type": "number",
             "title": "End Seconds"
+          },
+          "words": {
+            "items": {
+              "$ref": "#/components/schemas/WordResponse"
+            },
+            "type": "array",
+            "title": "Words"
           }
         },
         "type": "object",
@@ -1230,7 +1237,8 @@
           "speaker",
           "text",
           "start_seconds",
-          "end_seconds"
+          "end_seconds",
+          "words"
         ],
         "title": "SegmentResponse"
       },
@@ -1479,6 +1487,30 @@
         ],
         "title": "VerificationResponse",
         "description": "Keep this ID: it is needed, together with the code from the email, to finish."
+      },
+      "WordResponse": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "start": {
+            "type": "number",
+            "title": "Start",
+            "description": "Seconds from the start of the recording"
+          },
+          "end": {
+            "type": "number",
+            "title": "End"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "start",
+          "end"
+        ],
+        "title": "WordResponse"
       }
     },
     "securitySchemes": {

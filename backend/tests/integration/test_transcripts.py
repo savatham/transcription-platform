@@ -112,19 +112,26 @@ def test_a_transcript_can_be_read_once_it_is_done(
     done = browser.get(url(id)).json()
     assert (done["status"], done["is_test"]) == ("transcribed", False)
     assert done["segments"] == [
-        {"speaker": 1, "text": "Hello there.", "start_seconds": 0.5, "end_seconds": 1.5},
-        {"speaker": 2, "text": "Hi!", "start_seconds": 2.0, "end_seconds": 2.4},
+        {
+            "speaker": 1,
+            "text": "Hello there.",
+            "start_seconds": 0.5,
+            "end_seconds": 1.5,
+            "words": [
+                {"text": "Hello", "start": 0.5, "end": 1.0},
+                {"text": "there.", "start": 1.0, "end": 1.5},
+            ],
+        },
+        {
+            "speaker": 2,
+            "text": "Hi!",
+            "start_seconds": 2.0,
+            "end_seconds": 2.4,
+            "words": [{"text": "Hi!", "start": 2.0, "end": 2.4}],
+        },
     ]
     listed = browser.get("/api/v1/transcriptions", params={"file_id": [id, other]}).json()
     assert listed["items"] == [{"file_id": id, "status": "transcribed", "problem": None}]
-    with Session(database) as db:
-        words = db.scalars(
-            select(TranscriptSegment.words).order_by(TranscriptSegment.position)
-        ).all()
-    assert words[0] == [
-        {"text": "Hello", "start": 0.5, "end": 1.0},
-        {"text": "there.", "start": 1.0, "end": 1.5},
-    ]
 
 
 def test_starting_twice_at_once_makes_one_transcription(

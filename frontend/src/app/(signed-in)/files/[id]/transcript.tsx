@@ -1,9 +1,9 @@
 import type { components } from "@/lib/api/schema";
-import { clockTime } from "@/lib/duration";
 
 import { startTranscription } from "../actions";
 import type { Progress } from "../status";
 import { TranscribeButton } from "../transcribe-button";
+import { SyncedText } from "./synced-text";
 
 type Props = {
   id: string;
@@ -35,19 +35,7 @@ export function Transcript({ id, title, progress, transcription }: Props) {
       {progress === "transcribed" && segments.length === 0 && (
         <p>We found no speech in this recording.</p>
       )}
-      {segments.length > 0 && (
-        <ol className="transcript">
-          {segments.map((segment, position) => (
-            <li key={position}>
-              <p className="speaker">
-                Speaker {segment.speaker}{" "}
-                <span>{clockTime(Math.floor(segment.start_seconds))}</span>
-              </p>
-              <p>{segment.text}</p>
-            </li>
-          ))}
-        </ol>
-      )}
+      {segments.length > 0 && <SyncedText segments={segments} />}
     </section>
   );
 }

@@ -361,6 +361,85 @@ dialog::backdrop {
   white-space: normal;
 }
 
+/* Stays in view while the text scrolls, unless the window is too low for both. */
+@media (min-height: 30rem) {
+  .sticky-player {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+
+  .sticky-player .player {
+    max-height: 35vh;
+  }
+}
+
+.player-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.player-tools select {
+  padding: 0.5rem;
+  font: inherit;
+  color: inherit;
+  background: var(--page);
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+}
+
+.synced {
+  position: relative;
+}
+
+/* Room above each line for the ball. */
+.synced .transcript p:not(.speaker) {
+  line-height: 2.3;
+}
+
+.synced [data-start] {
+  padding: 0.1rem 0.15rem;
+  cursor: pointer;
+  border-radius: 0.25rem;
+}
+
+.synced [data-start]:hover {
+  background: var(--page);
+}
+
+.synced [data-start].now {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
+.ball {
+  position: absolute;
+  top: -0.7rem;
+  left: -0.35rem;
+  width: 0.7rem;
+  height: 0.7rem;
+  pointer-events: none;
+  background: var(--error);
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ball {
+    display: none;
+  }
+}
+
+.follow {
+  position: sticky;
+  bottom: 1rem;
+  z-index: 1;
+  margin-top: 1rem;
+  text-align: center;
+}
+
 .transcript {
   display: grid;
   gap: 1rem;

@@ -14,6 +14,7 @@ import { DeleteButton } from "../delete-button";
 import { loadTranscription } from "../load";
 import { LocalTime } from "../local-time";
 import { isMoving, progressOf, Status } from "../status";
+import { PlaybackProvider } from "./playback";
 import { Player } from "./player";
 import { RenameForm } from "./rename-form";
 import { Transcript } from "./transcript";
@@ -39,7 +40,7 @@ export default async function FilePage({ params }: PageProps<"/files/[id]">) {
   const progress = progressOf(file, transcription);
 
   return (
-    <>
+    <PlaybackProvider>
       <p>
         <Link href="/files">All files</Link>
       </p>
@@ -48,7 +49,9 @@ export default async function FilePage({ params }: PageProps<"/files/[id]">) {
         <AutoRefresh hasChanged={hasFileChanged.bind(null, file.id, progress)} />
       )}
 
-      {file.status === "ready" && <Recording id={file.id} title={file.title} />}
+      {file.status === "ready" && (
+        <Recording id={file.id} title={file.title} stay={progress === "transcribed"} />
+      )}
       {file.status === "ready" && (
         <Transcript
           id={file.id}
@@ -90,23 +93,23 @@ export default async function FilePage({ params }: PageProps<"/files/[id]">) {
           <DeleteButton title={file.title} action={deleteFileAndLeave.bind(null, file.id)} />
         </div>
       </section>
-    </>
+    </PlaybackProvider>
   );
 }
 
-async function Recording({ id, title }: { id: string; title: string }) {
+/** `stay` keeps the player in view while the user scrolls through the text. */
+async function Recording({ id, title, stay }: { id: string; title: string; stay: boolean }) {
   const links = await getPlayerLinks(id);
   if (!links) {
     return <p className="card error">We can&apos;t load the recording right now.</p>;
   }
   return (
-    <section className="card stack" aria-label="Recording">
-      <Player title={title} initialLinks={links} getLinks={getPlayerLinks.bind(null, id)} />
-      <div>
+    <section className={`card stack ${stay ? "sticky-player" : ""}`} aria-label="Recording">
+      <Player title={title} initialLinks={links} getLinks={getPlayerLinks.bind(null, id)}>
         <a className="button secondary" href={`/files/${id}/download`}>
           Download recording
         </a>
-      </div>
+      </Player>
     </section>
   );
 }

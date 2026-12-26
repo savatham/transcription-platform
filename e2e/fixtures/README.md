@@ -10,4 +10,4 @@ Rules for anything in this folder:
 
 | File | Description | Source / consent |
 |---|---|---|
-| _(none yet)_ | | |
+| `no-picture.mp4` | 12 seconds of hum with a test picture in MPEG-4 Part 2, which Chromium cannot show | Made with FFmpeg (`testsrc` and `sine`), no rights involved |
