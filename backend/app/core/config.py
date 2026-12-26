@@ -65,7 +65,12 @@ class Settings(BaseSettings):
     ]
 
     # The speech-to-text engine. The fake one is free and makes up the text.
-    asr_provider: Literal["fake"] = "fake"
+    asr_provider: Literal["fake", "deepgram"] = "fake"
+    deepgram_api_key: SecretStr = SecretStr("")
+    deepgram_model: str = "nova-3"
+    deepgram_language: str = "en"
+    # Deepgram also has addresses that keep the data in one region.
+    deepgram_url: str = Field(default="https://api.deepgram.com", pattern="^https://")
 
     # Any S3-compatible storage. Blank addresses mean Amazon S3 itself, and blank keys mean the
     # identity of the machine the app runs on.
@@ -118,6 +123,8 @@ class Settings(BaseSettings):
     def require_real_transcripts_when_deployed(self) -> Self:
         if self.environment != "local" and self.asr_provider == "fake":
             raise ValueError("ASR_PROVIDER must not be fake outside local use")
+        if self.asr_provider == "deepgram" and not self.deepgram_api_key.get_secret_value().strip():
+            raise ValueError("ASR_PROVIDER=deepgram needs DEEPGRAM_API_KEY")
         return self
 
     @property

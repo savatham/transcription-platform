@@ -5,6 +5,7 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added
+- Real transcripts from Deepgram (`ASR_PROVIDER=deepgram`), in English with speakers and word times. Recordings are kept out of the training of their models.
 - Play a transcript with a ball that bounces from word to word in time with the sound. Select a word to jump to it, change the speed, and let the text scroll along.
 - Transcribe a file with one button, follow its status, and read the text with speakers and times. Failed files say why and can be tried again. Uses a free test engine (`ASR_PROVIDER=fake`) that makes up the text; the real one comes next.
 - Every file has a number and a clear status, and its own page: play the sound or video, download the recording, rename or delete it.

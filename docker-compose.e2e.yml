@@ -5,6 +5,7 @@
 services:
   backend:
     environment:
+      ASR_PROVIDER: fake
       POSTGRES_DB: e2e
       SMTP_HOST: mailpit
       SMTP_PORT: 1025

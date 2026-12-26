@@ -13,6 +13,8 @@ SAFE = {
     "S3_SECRET_ACCESS_KEY": "a-real-key",
     "S3_ENDPOINT_URL": "",
     "S3_PUBLIC_URL": "",
+    "ASR_PROVIDER": "deepgram",
+    "DEEPGRAM_API_KEY": "a-real-key",
 }
 
 
@@ -36,6 +38,8 @@ SAFE = {
         ({"S3_PUBLIC_URL": "http://files.example"}, "S3_PUBLIC_URL"),
         ({"S3_ENDPOINT_URL": "http://127.0.0.1:8333"}, "S3_ENDPOINT_URL"),
         ({"ASR_PROVIDER": "fake"}, "ASR_PROVIDER"),
+        ({"ENVIRONMENT": "local", "DEEPGRAM_API_KEY": " "}, "DEEPGRAM_API_KEY"),
+        ({"DEEPGRAM_URL": "http://api.example"}, "deepgram_url"),
     ],
 )
 def test_the_app_refuses_to_start_with_unsafe_settings(
@@ -52,18 +56,13 @@ def test_the_app_refuses_to_start_with_unsafe_settings(
     assert "99999" not in str(error.value)
 
 
-def test_only_the_missing_real_engine_keeps_the_app_out_of_production(
+def test_the_app_starts_in_production_with_safe_settings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     for name, value in SAFE.items():
         monkeypatch.setenv(name, value)
 
-    # Must become "it starts" with the first real engine (#27).
-    with pytest.raises(ValidationError) as error:
-        create_app()
-    assert [problem["msg"] for problem in error.value.errors()] == [
-        "Value error, ASR_PROVIDER must not be fake outside local use"
-    ]
+    assert create_app()
 
 
 def test_file_types_are_written_with_commas(monkeypatch: pytest.MonkeyPatch) -> None:

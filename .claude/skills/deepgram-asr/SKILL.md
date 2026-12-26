@@ -1,36 +1,37 @@
 ---
 name: deepgram-asr
-description: "Rules for integrating Deepgram speech-to-text: adapter boundary, SDK version pinning, response mapping, async callbacks, retries, cost and privacy limits, and test doubles. Use for any task touching transcription code."
+description: "Rules for speech-to-text with Deepgram: the engine interface, the single request, response mapping, what may be repeated, cost and privacy limits, and test doubles. Use for any task touching transcription code."
 ---
 
 # Deepgram integration rules
 
-Detail and rationale: `docs/deepgram-integration.md`.
+Decisions: `docs/decisions/0005-deepgram.md`. Reasoning: `docs/deepgram-integration.md`.
 
 ## Before writing any code
-1. **Check the pinned SDK version** (in `backend/uv.lock`). The Deepgram Python SDK's call style changed completely between major versions (older: `deepgram.listen.rest.v("1").transcribe_url(...)`; newer: `client.listen.v1.media.transcribe_url(...)`). Never mix styles.
-2. **Look up the docs for that exact version** with the Context7 MCP or the official Deepgram docs. Do not write calls from memory.
+Look up the current Deepgram documentation (Context7 or developers.deepgram.com). Do not write parameters from memory: they change, for example `diarize_model` replaced `diarize`, and sending both is refused.
 
 ## Boundary
-- All vendor code lives in `backend/app/integrations/asr/deepgram/`. The rest of the app depends only on the interface in `backend/app/integrations/asr/base.py` (submit audio, get a result in our own model).
-- Map the vendor response to our domain model immediately: segments with `start`, `end`, `text`, `speaker`, `confidence`, and word timings. Vendor types never leave the adapter. Keep the raw response only if the design says so, in object storage, not in log lines.
-- A `FakeAsrAdapter` (deterministic, instant) is used for unit tests, integration tests, and routine e2e runs.
+- All Deepgram code lives in `backend/app/integrations/asr/deepgram.py`. The rest of the app depends only on `base.py` in the same folder.
+- No SDK. It is one request, sent with `urllib3`. The worker sends the prepared audio copy and waits for the answer. No callback, so no public address is needed.
+- Turn the answer into our own segments and timed words at once. Do not store or log the raw answer.
+- `FakeAsrEngine` is free and is used for tests, browser tests and development.
 
-## Request defaults
-Use the current recommended model from `docs/deepgram-integration.md` (configured by `DEEPGRAM_MODEL`, never hard-coded). Typical options: `smart_format`, `utterances`, `diarize` when speakers matter, `language`. Authentication header is `Authorization: Token <key>`, not `Bearer`.
+## Request
+- `DEEPGRAM_MODEL`, `DEEPGRAM_LANGUAGE` and `DEEPGRAM_URL` are settings. The other options are in the adapter.
+- `mip_opt_out=true` must always be sent. It keeps recordings out of the training of their models.
+- The header is `Authorization: Token <key>`, not `Bearer`.
 
-## Long files
-Use asynchronous processing: submit with a `callback` URL (webhook) or poll. A webhook endpoint must verify the request, be idempotent (the same callback may arrive twice), and only update job state. Pair it with a reconciliation job for callbacks that never arrive.
-
-## Reliability and cost
-- Timeouts on every call. Retry only transient failures (timeouts, 408, 429, 5xx) with exponential backoff and a cap. Never retry 4xx validation errors.
-- Idempotency: a job submitted twice must not be billed twice. Check state before submitting.
-- Enforce per-user and global limits on audio minutes before calling the vendor; record minutes used per job.
-- Surface vendor failures as a clear job state (`failed` with a safe reason), never a hang.
+## What may be repeated
+Every repeat can cost money. The job queue repeats, never the adapter.
+- **Temporary, repeated:** 408, 422 (interrupted upload), 429, 500, 502, 503, a broken connection.
+- **Final:** 400, 401, 402, 403, 504 (over 10 minutes of processing), no answer in time, an answer of unknown shape. The user can press Try again.
+- A stored result is never asked for again.
+- Store the seconds that Deepgram charged for with each transcription.
+- Failures end as `failed` with a reason that is safe to show, never as a hang.
 
 ## Privacy
-Never log audio, transcripts, or API keys. Redact in error messages. Follow the retention rules in `docs/security.md`.
+Never log audio, transcripts or keys, and never put them in error messages. Follow the retention rules in `docs/security.md`.
 
 ## Tests
-- Mapping tests use recorded JSON fixtures (synthetic or consented audio only).
-- One live contract test, marked `@pytest.mark.live_asr`, runs only when `RUN_LIVE_ASR=1` and `DEEPGRAM_API_KEY` is set. It is not part of default CI.
+- Unit tests use a local server that gives Deepgram's documented answers. They never contact the real one.
+- One live test, marked `live_asr`, runs only with `RUN_LIVE_ASR=1` and a key. It costs money, so run it by hand and only with the owner's consent. It is not part of CI.

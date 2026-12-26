@@ -35,7 +35,7 @@ class FakeAsrEngine:
                 break
             segments.append(segment)
             start = segment.end
-        return AsrResult(language="en", segments=segments)
+        return AsrResult(language="en", segments=segments, audio_seconds=seconds)
 
 
 def _speak(speaker: int, sentence: str, start: float, limit: float) -> Segment | None:
