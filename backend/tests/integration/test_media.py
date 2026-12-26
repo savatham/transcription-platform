@@ -1,11 +1,8 @@
 """Uses the real database and the real storage service."""
 
-import urllib.request
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import suppress
-from datetime import UTC, datetime
-from urllib.error import HTTPError
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -16,68 +13,13 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.integrations.storage import S3Storage, get_storage
-from app.modules.accounts.models import User
-from app.modules.accounts.service import start_session
-from app.modules.media.formats import CONTENT_TYPES
+from app.modules.jobs.models import Job
+from app.modules.media import removal
 from app.modules.media.models import MediaFile
-from tests.integration.conftest import NewBrowser
+from tests.integration.conftest import NewBrowser, SignedIn
+from tests.integration.uploads import finish, send, start
 
 MP3 = b"ID3" + b"\x00" * 97
-
-SignedIn = Callable[..., TestClient]
-
-
-@pytest.fixture
-def storage() -> Iterator[S3Storage]:
-    storage = S3Storage(Settings().model_copy(update={"s3_bucket": "test"}))
-    with suppress(storage._client.exceptions.BucketAlreadyOwnedByYou):
-        storage._client.create_bucket(Bucket="test")
-    yield storage
-    for file in storage._client.list_objects_v2(Bucket="test").get("Contents", []):
-        storage.delete(file["Key"])
-
-
-@pytest.fixture
-def signed_in(new_browser: NewBrowser, database: Engine, storage: S3Storage) -> SignedIn:
-    """Each call returns a browser signed in as a new user."""
-
-    def open_browser(**settings: object) -> TestClient:
-        # Not from the environment, which a developer may have changed.
-        limits = {"max_upload_bytes": 2 * 1024**3, "allowed_file_types": list(CONTENT_TYPES)}
-        browser = new_browser(**{**limits, **settings})
-        browser.app.dependency_overrides[get_storage] = lambda: storage  # type: ignore[attr-defined]
-        with Session(database) as db:
-            user = User(email=f"{uuid4()}@example.com", password_hash="unused")  # noqa: S106
-            db.add(user)
-            db.flush()
-            browser.cookies.set("session", start_session(db, Settings(), user))
-            db.commit()
-        return browser
-
-    return open_browser
-
-
-def start(browser: TestClient, filename: str = "talk.mp3", size: int = len(MP3)) -> Response:
-    body = {"filename": filename, "size_bytes": size}
-    return browser.post("/api/v1/files", json=body)
-
-
-def send(started: Response, content: bytes, without: str = "") -> int:
-    """Upload the way a browser does and return the storage's status code."""
-    answer = started.json()
-    headers = {k: v for k, v in answer["upload_headers"].items() if k != without}
-    request = urllib.request.Request(  # noqa: S310
-        answer["upload_url"], data=content, headers=headers, method="PUT"
-    )
-    try:
-        with urllib.request.urlopen(request) as reply:  # noqa: S310
-            return int(reply.status)
-    except HTTPError as error:
-        return error.code
-
-
-def finish(browser: TestClient, started: Response) -> Response:
-    return browser.post(f"/api/v1/files/{started.json()['id']}/finish")
 
 
 def upload(browser: TestClient, filename: str = "talk.mp3") -> Response:
@@ -108,6 +50,7 @@ def test_an_uploaded_file_appears_in_the_list(signed_in: SignedIn) -> None:
     assert listed == {"items": [finished.json()], "total": 1}
     assert finished.json()["original_filename"] == "My talk 👩\u200d🏫.MP3"
     assert finished.json()["size_bytes"] == len(MP3)
+    assert finished.json()["status"] == "checking"
     age = datetime.now(UTC) - datetime.fromisoformat(finished.json()["uploaded_at"])
     assert abs(age.total_seconds()) < 60
     assert finish(browser, started).json() == finished.json()
@@ -154,6 +97,7 @@ def test_limits_come_from_the_settings(signed_in: SignedIn) -> None:
     changed = signed_in(max_upload_bytes=1024**2, allowed_file_types=["wav"])
     assert changed.get("/api/v1/files/upload-rules").json() == {
         "max_bytes": 1024**2,
+        "max_seconds": 7200,
         "file_types": ["wav"],
     }
     assert start(changed, "a.wav", 1024**2).status_code == 201
@@ -200,7 +144,8 @@ def test_finishing_several_times_at_once_is_safe(
     with ThreadPoolExecutor() as pool:
         answers = list(pool.map(lambda _: finish(browser, started), range(6)))
 
-    assert {answer.status_code for answer in answers} == expected
+    # 409 only for those that came after the refused file was deleted.
+    assert {answer.status_code for answer in answers} <= expected
     if content == MP3:
         assert len({answer.json()["uploaded_at"] for answer in answers}) == 1
 
@@ -277,3 +222,82 @@ def test_a_storage_outage_is_explained(signed_in: SignedIn) -> None:
     answer = finish(browser, started)
 
     assert (answer.status_code, code(answer)) == (503, "storage_unavailable")
+
+
+def test_files_are_numbered_for_each_user(signed_in: SignedIn) -> None:
+    browser, other = signed_in(), signed_in()
+    first, second = upload(browser).json(), upload(browser).json()
+    assert (first["number"], second["number"], upload(other).json()["number"]) == (1, 2, 1)
+
+    browser.delete(f"/api/v1/files/{second['id']}")
+
+    assert upload(browser).json()["number"] == 3
+
+
+def test_a_file_can_be_renamed(signed_in: SignedIn) -> None:
+    browser = signed_in()
+    url = f"/api/v1/files/{upload(browser).json()['id']}"
+
+    renamed = browser.patch(url, json={"title": "  Interview: Jane / part 1 "})
+
+    assert renamed.json()["title"] == "Interview: Jane / part 1"
+    assert renamed.json()["original_filename"] == "talk.mp3"
+    assert browser.get(url).json() == renamed.json()
+    assert code(browser.patch(url, json={"title": " \n "})) == "invalid_title"
+    assert browser.get(url).json() == renamed.json()
+
+
+def test_nobody_can_see_or_change_the_files_of_others(signed_in: SignedIn) -> None:
+    owner, other = signed_in(), signed_in()
+    url = f"/api/v1/files/{upload(owner).json()['id']}"
+
+    answers = [
+        other.get(url),
+        other.get(f"{url}/links"),
+        other.patch(url, json={"title": "mine"}),
+        other.delete(url),
+    ]
+
+    assert [code(answer) for answer in answers] == ["file_not_found"] * 4
+    assert owner.get(url).json()["title"] == "talk.mp3"
+
+
+def test_a_deleted_file_disappears_at_once_and_from_the_storage(
+    signed_in: SignedIn, storage: S3Storage, database: Engine
+) -> None:
+    browser = signed_in()
+    started = start(browser)
+    send(started, MP3)
+    finish(browser, started)
+    url = f"/api/v1/files/{started.json()['id']}"
+    with Session(database) as db:
+        file = db.scalars(select(MediaFile)).one()
+    key, copy = file.storage_key, removal.prepared_key(file.storage_key)
+    storage._client.put_object(Bucket="test", Key=copy, Body=b"copy")
+
+    assert browser.delete(url).status_code == 204
+
+    assert names(browser) == []
+    later = [browser.get(url), browser.delete(url), finish(browser, started)]
+    assert [answer.status_code for answer in later] == [404, 404, 404]
+    removal.remove(database, storage, file.id)
+    assert (storage.find_size(key), storage.find_size(copy)) == (None, None)
+
+    # The link for uploading works again now, so the file is removed once more when it cannot.
+    assert send(started, MP3) == 200
+    with Session(database) as db:
+        final = db.scalars(select(Job).where(Job.kind == removal.REMOVE_FINALLY)).one()
+        assert final.run_after > datetime.now(UTC) + timedelta(hours=12)
+    removal.remove_finally(database, storage, file.id)
+    assert storage.find_size(key) is None
+    with Session(database) as db:
+        assert db.scalars(select(MediaFile)).all() == []
+
+
+def test_an_upload_can_be_cancelled(signed_in: SignedIn) -> None:
+    browser = signed_in()
+    started = start(browser)
+
+    assert browser.delete(f"/api/v1/files/{started.json()['id']}").status_code == 204
+
+    assert finish(browser, started).status_code == 404

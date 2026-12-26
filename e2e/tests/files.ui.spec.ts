@@ -2,11 +2,24 @@ import { expect, type Page, test } from "@playwright/test";
 
 import { signUpAsNewUser } from "./accounts";
 
-// docker-compose.e2e.yml lowers the limit to 1 MB.
-const wav = (size: number) => {
+// docker-compose.e2e.yml lowers the limits to 1 MB and 60 seconds.
+
+/** A quiet hum of this size. By default one second is 32,000 bytes. */
+const wav = (size: number, samplesPerSecond = 16_000) => {
   const content = Buffer.alloc(size);
   content.write("RIFF", 0);
-  content.write("WAVE", 8);
+  content.writeUInt32LE(size - 8, 4);
+  content.write("WAVEfmt ", 8);
+  content.writeUInt32LE(16, 16);
+  content.writeUInt16LE(1, 20); // uncompressed
+  content.writeUInt16LE(1, 22); // one channel
+  content.writeUInt32LE(samplesPerSecond, 24);
+  content.writeUInt32LE(samplesPerSecond * 2, 28);
+  content.writeUInt16LE(2, 32);
+  content.writeUInt16LE(16, 34);
+  content.write("data", 36);
+  content.writeUInt32LE(size - 44, 40);
+  for (let i = 44; i + 1 < size; i += 2) content.writeInt16LE((i % 100) * 20, i);
   return content;
 };
 
@@ -30,11 +43,13 @@ test("a user uploads a file and finds it in their list", async ({ page, request,
   await expect(page.getByRole("progressbar", { name: /Team meeting\.wav/ })).toBeVisible();
   release();
 
-  await expect(page.getByText("Team meeting.wav was uploaded.")).toBeVisible();
+  await expect(page.getByText("Team meeting.wav was uploaded.", { exact: false })).toBeVisible();
   await expect(page.getByLabel("Upload an audio or video file")).toBeFocused();
   const row = page.getByRole("row", { name: /Team meeting\.wav/ });
   await expect(row).toContainText("1 MB");
   await expect(row).toContainText(String(new Date().getFullYear()));
+  // Appears without reloading, once the worker has measured it.
+  await expect(row).toContainText("0:33", { timeout: 20_000 });
   await page.reload();
   await expect(row).toBeVisible();
 
@@ -65,12 +80,12 @@ test("files that cannot be used are refused with the reason", async ({ page, req
 test("a lost connection is explained and the file can be sent again", async ({ page, request }) => {
   await signUpAsNewUser(page, request);
   await page.route(/:8333\//, (route) => route.abort());
-  await choose(page, "talk.wav", wav(100));
+  await choose(page, "talk.wav", wav(32_044));
   await expect(page.getByText("The upload was interrupted.")).toBeVisible();
 
   await page.unroute(/:8333\//);
-  await choose(page, "talk.wav", wav(100));
-  await expect(page.getByText("talk.wav was uploaded.")).toBeVisible();
+  await choose(page, "talk.wav", wav(32_044));
+  await expect(page.getByText("talk.wav was uploaded.", { exact: false })).toBeVisible();
 });
 
 test("a short outage after the file has arrived does not waste the upload", async ({
@@ -88,8 +103,112 @@ test("a short outage after the file has arrived does not waste the upload", asyn
     } else await route.continue();
   });
 
-  await choose(page, "talk.wav", wav(100));
+  await choose(page, "talk.wav", wav(32_044));
 
-  await expect(page.getByText("talk.wav was uploaded.")).toBeVisible();
+  await expect(page.getByText("talk.wav was uploaded.", { exact: false })).toBeVisible();
   expect(failures).toBe(2);
+});
+
+test("a file that cannot be transcribed says why", async ({ page, request }) => {
+  await signUpAsNewUser(page, request);
+
+  await choose(page, "too long.wav", wav(1_000_000, 8_000));
+  await expect(page.getByRole("row", { name: /too long\.wav/ })).toContainText(
+    "This recording is too long. The limit is 1 minute.",
+    { timeout: 20_000 },
+  );
+
+  await choose(page, "damaged.mp3", Buffer.from("ID3" + "x".repeat(500)));
+  await expect(page.getByRole("row", { name: /damaged\.mp3/ })).toContainText(
+    "It may be damaged.",
+    { timeout: 20_000 },
+  );
+});
+
+test("a user opens, plays, renames, downloads and deletes a file", async ({ page, request }) => {
+  await signUpAsNewUser(page, request);
+  await choose(page, "talk.wav", wav(320_044));
+  const row = page.getByRole("row", { name: /talk\.wav/ });
+  await expect(row).toContainText("#1");
+  await expect(row).toContainText("Ready", { timeout: 20_000 });
+
+  await row.getByRole("link", { name: "talk.wav" }).click();
+  await expect(page.getByRole("heading", { name: "talk.wav" })).toBeVisible();
+  const player = page.getByLabel("Recording: talk.wav");
+  // Jumps into the middle and plays on from there, as someone checking a word would.
+  const position = await player.evaluate(async (audio: HTMLAudioElement) => {
+    audio.muted = true;
+    audio.currentTime = 5;
+    await audio.play();
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    return audio.currentTime;
+  });
+  expect(position).toBeGreaterThan(5.2);
+  expect(position).toBeLessThan(8);
+
+  const download = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Download recording" }).click();
+  expect((await download).suggestedFilename()).toBe("talk.wav");
+
+  await page.getByLabel("Name").fill("Interview with Jane");
+  await page.getByRole("button", { name: "Rename" }).click();
+  await expect(page.getByRole("heading", { name: "Interview with Jane" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Delete Interview with Jane" }).click();
+  await page.getByRole("button", { name: "Keep it" }).click();
+  await expect(page.getByRole("heading", { name: "Interview with Jane" })).toBeVisible();
+  const address = page.url();
+  await page.getByRole("button", { name: "Delete Interview with Jane" }).click();
+  await page.getByRole("button", { name: "Delete for good" }).click();
+  await expect(page.getByText("You have no files yet.")).toBeVisible();
+  await page.goto(address);
+  await expect(page.getByRole("heading", { name: "File not found" })).toBeVisible();
+});
+
+test("an upload can be cancelled", async ({ page, request }) => {
+  await signUpAsNewUser(page, request);
+  await page.route(/:8333\//, () => {}); // never answers
+
+  await choose(page, "mistake.wav", wav(32_044));
+  await page.getByRole("button", { name: "Cancel upload" }).click();
+
+  await expect(page.getByText("The upload of mistake.wav was cancelled.")).toBeVisible();
+  await expect(page.getByText("You have no files yet.")).toBeVisible();
+});
+
+test("deleting from the list says so and keeps the other files", async ({ page, request }) => {
+  await signUpAsNewUser(page, request);
+  for (const name of ["one.wav", "two.wav"]) {
+    await choose(page, name, wav(32_044));
+    await expect(page.getByRole("row", { name: new RegExp(name) })).toBeVisible();
+  }
+
+  await page.setViewportSize({ width: 320, height: 700 }); // a small phone
+  await page.getByRole("button", { name: "Delete one.wav" }).click();
+  await expect(page.getByRole("button", { name: "Delete for good" })).toBeInViewport({ ratio: 1 });
+  await page.getByRole("button", { name: "Delete for good" }).click();
+
+  await expect(page.getByText("one.wav was deleted.")).toBeFocused();
+  await expect(page.getByRole("row", { name: /one\.wav/ })).toBeHidden();
+  await expect(page.getByRole("row", { name: /two\.wav/ })).toContainText("#2");
+});
+
+test("the recording can be loaded again after the connection was lost", async ({
+  page,
+  request,
+}) => {
+  await signUpAsNewUser(page, request);
+  await choose(page, "talk.wav", wav(320_044));
+  await expect(page.getByRole("row", { name: /talk\.wav/ })).toContainText("Ready", {
+    timeout: 20_000,
+  });
+  await page.route(/:8333\//, (route) => route.abort());
+  await page.getByRole("link", { name: "talk.wav" }).click();
+  await expect(page.getByText("The recording stopped loading.")).toBeVisible();
+
+  await page.unroute(/:8333\//);
+  await page.getByRole("button", { name: "Try again" }).click();
+
+  const player = page.getByLabel("Recording: talk.wav");
+  await expect.poll(() => player.evaluate((a: HTMLAudioElement) => a.duration)).toBeGreaterThan(9);
 });

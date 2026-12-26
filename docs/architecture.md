@@ -51,7 +51,7 @@ States and transitions: [job-workflow-states.md](job-workflow-states.md).
 
 ## Open decisions (each needs an ADR)
 1. Authentication: OIDC/SSO provider vs built-in accounts. Enterprise default: SSO.
-2. Job queue: Redis with Arq/Celery vs a PostgreSQL-backed queue (fewer moving parts at low volume).
+2. ~~Job queue~~: decided in [ADR 0004](decisions/0004-background-jobs-and-ffmpeg.md).
 3. Object storage: which S3-compatible cloud service.
 4. Browser-to-API path: Next.js rewrites to a single origin (simpler cookies and CORS) vs direct calls.
 5. Deployment target (container service, VM, Kubernetes) and environments.

@@ -27,6 +27,7 @@ SAFE = {
         ({"SMTP_SECURITY": "none"}, "SMTP_SECURITY"),
         ({"ENVIRONMENT": "local", "SMTP_USERNAME": "me", "SMTP_SECURITY": "none"}, "SMTP_SECURITY"),
         ({"MAX_UPLOAD_BYTES": "0"}, "max_upload_bytes"),
+        ({"MAX_AUDIO_DURATION_SECONDS": "0"}, "max_audio_duration_seconds"),
         ({"ALLOWED_FILE_TYPES": "mp3,exe"}, "allowed_file_types"),
         ({"ALLOWED_FILE_TYPES": ""}, "allowed_file_types"),
         ({"S3_SECRET_ACCESS_KEY": "local-dev-only"}, "S3_SECRET_ACCESS_KEY"),

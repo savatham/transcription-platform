@@ -5,6 +5,9 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added
+- Every file has a number and a clear status, and its own page: play the sound or video, download the recording, rename or delete it.
+- Delete a file for good, or cancel its upload. The stored recording is deleted too.
+- Uploaded files are checked in the background: the real length is shown, and files that are too long (2 hours by default), silent or damaged are refused with the reason. A compact audio copy is stored for transcription and playback.
 - Upload one audio or video file of up to 2 GB, with progress, and see it in "Your files". The size limit and file types are settings.
 - Local file storage (SeaweedFS), which works like Amazon S3.
 - Sign up, sign in and sign out with email and password. A code sent by email proves the address before the account is created, and replaces a forgotten password.

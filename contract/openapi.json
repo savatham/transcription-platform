@@ -578,6 +578,197 @@
           }
         }
       }
+    },
+    "/api/v1/files/{file_id}": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "summary": "One of your files",
+        "operationId": "get_file_api_v1_files__file_id__get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "File Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Any error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Rename a file",
+        "operationId": "rename_file_api_v1_files__file_id__patch",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "File Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Any error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Delete a file for good, or cancel its upload",
+        "operationId": "delete_file_api_v1_files__file_id__delete",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "File Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "description": "Any error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/files/{file_id}/links": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Links to play and download a file",
+        "operationId": "get_links_api_v1_files__file_id__links_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "File Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileLinksResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Any error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -639,6 +830,53 @@
         ],
         "title": "ErrorResponse"
       },
+      "FileLinksResponse": {
+        "properties": {
+          "sound_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sound Url",
+            "description": "The compact copy, for any browser"
+          },
+          "video_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Url",
+            "description": "The original, if it is a video. Not every browser plays all"
+          },
+          "download_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Download Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sound_url",
+          "video_url",
+          "download_url"
+        ],
+        "title": "FileLinksResponse",
+        "description": "Null unless the file is ready. The links work for a few hours."
+      },
       "FileList": {
         "properties": {
           "items": {
@@ -667,6 +905,15 @@
             "format": "uuid",
             "title": "Id"
           },
+          "number": {
+            "type": "integer",
+            "title": "Number",
+            "description": "1, 2, 3 and so on for each user"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
           "original_filename": {
             "type": "string",
             "title": "Original Filename"
@@ -679,14 +926,52 @@
             "type": "string",
             "format": "date-time",
             "title": "Uploaded At"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "checking",
+              "ready",
+              "refused"
+            ],
+            "title": "Status"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem",
+            "description": "Why it was refused, for the user"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Seconds",
+            "description": "Known once the file is ready"
           }
         },
         "type": "object",
         "required": [
           "id",
+          "number",
+          "title",
           "original_filename",
           "size_bytes",
-          "uploaded_at"
+          "uploaded_at",
+          "status",
+          "problem",
+          "duration_seconds"
         ],
         "title": "FileResponse"
       },
@@ -744,6 +1029,20 @@
           "email"
         ],
         "title": "PasswordResetRequest"
+      },
+      "RenameRequest": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 255,
+            "title": "Title"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "title": "RenameRequest"
       },
       "ResendRequest": {
         "properties": {
@@ -834,6 +1133,10 @@
             "type": "integer",
             "title": "Max Bytes"
           },
+          "max_seconds": {
+            "type": "integer",
+            "title": "Max Seconds"
+          },
           "file_types": {
             "items": {
               "type": "string",
@@ -855,6 +1158,7 @@
         "type": "object",
         "required": [
           "max_bytes",
+          "max_seconds",
           "file_types"
         ],
         "title": "UploadRules"

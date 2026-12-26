@@ -9,8 +9,10 @@ from app.modules.accounts.dependencies import CurrentUser, DbSession
 from app.modules.media import service
 from app.modules.media.models import MediaFile
 from app.modules.media.schemas import (
+    FileLinksResponse,
     FileList,
     FileResponse,
+    RenameRequest,
     UploadRequest,
     UploadResponse,
     UploadRules,
@@ -24,7 +26,11 @@ FileStorage = Annotated[Storage, Depends(get_storage)]
 
 @router.get("/upload-rules", response_model=UploadRules, summary="What may be uploaded")
 def upload_rules(settings: AppSettings) -> UploadRules:
-    return UploadRules(max_bytes=settings.max_upload_bytes, file_types=settings.allowed_file_types)
+    return UploadRules(
+        max_bytes=settings.max_upload_bytes,
+        max_seconds=settings.max_audio_duration_seconds,
+        file_types=settings.allowed_file_types,
+    )
 
 
 @router.post(
@@ -64,3 +70,33 @@ def list_files(
 ) -> FileList:
     files, total = service.list_files(db, user.id, limit, offset)
     return FileList(items=[FileResponse.model_validate(file) for file in files], total=total)
+
+
+@router.get("/{file_id}", response_model=FileResponse, summary="One of your files")
+def get_file(file_id: UUID, user: CurrentUser, db: DbSession) -> MediaFile:
+    return service.find_file(db, user.id, file_id)
+
+
+@router.get(
+    "/{file_id}/links",
+    response_model=FileLinksResponse,
+    summary="Links to play and download a file",
+)
+def get_links(
+    file_id: UUID, user: CurrentUser, db: DbSession, storage: FileStorage
+) -> service.FileLinks:
+    return service.create_links(db, storage, user.id, file_id)
+
+
+@router.patch("/{file_id}", response_model=FileResponse, summary="Rename a file")
+def rename_file(file_id: UUID, body: RenameRequest, user: CurrentUser, db: DbSession) -> MediaFile:
+    return service.rename_file(db, user.id, file_id, body.title)
+
+
+@router.delete(
+    "/{file_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a file for good, or cancel its upload",
+)
+def delete_file(file_id: UUID, user: CurrentUser, db: DbSession) -> None:
+    service.delete_file(db, user.id, file_id)

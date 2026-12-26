@@ -1,0 +1,57 @@
+"""Damaged and crafted files, given to the real FFmpeg."""
+
+import random
+import resource
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from app.integrations.audio import UnreadableAudio, make_compact_copy
+
+
+def record(path: Path, *arguments: str) -> None:
+    command = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", *arguments, "-y", str(path)]
+    subprocess.run(command, check=True)  # noqa: S603
+
+
+def test_a_file_cannot_make_ffmpeg_read_other_files(tmp_path: Path) -> None:
+    """A list of other files, dressed up as an MP3."""
+    record(tmp_path / "secret.wav", "sine=duration=2")
+    source = tmp_path / "original"
+    source.write_bytes(b"ID3\x04\0\0\0\0\0\0ffconcat version 1.0\nfile secret.wav\n")
+
+    with pytest.raises(UnreadableAudio):
+        make_compact_copy(source, "mp3", tmp_path / "copy", 60)
+
+
+def test_a_mostly_destroyed_recording_is_refused(tmp_path: Path) -> None:
+    source = tmp_path / "talk.mp3"
+    record(source, "sine=duration=60")
+    content = source.read_bytes()
+    noise = random.Random(1).randbytes(len(content) * 9 // 10)  # noqa: S311
+    source.write_bytes(content[: len(content) // 10] + noise)
+
+    with pytest.raises(UnreadableAudio):
+        make_compact_copy(source, "mp3", tmp_path / "copy", 3600)
+
+
+def test_a_huge_gap_does_not_take_huge_memory(tmp_path: Path) -> None:
+    """Two seconds of sound, the second one claiming to start an hour later."""
+    source = tmp_path / "gap.webm"
+    record(source, "sine=duration=2", "-af", "asetpts=PTS+gt(T\\,1)*3600/TB", "-c:a", "libopus")
+    assert source.stat().st_size < 100_000
+
+    seconds = make_compact_copy(source, "webm", tmp_path / "copy", 7200)
+
+    assert seconds < 70
+    used_kilobytes = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+    assert used_kilobytes < 300_000
+
+
+def test_a_full_disk_is_not_blamed_on_the_file(tmp_path: Path) -> None:
+    source = tmp_path / "talk.mp3"
+    record(source, "sine=duration=2")
+
+    with pytest.raises(RuntimeError):
+        make_compact_copy(source, "mp3", Path("/dev/full"), 60)

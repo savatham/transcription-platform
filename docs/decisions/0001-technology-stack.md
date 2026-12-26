@@ -17,7 +17,7 @@ An enterprise-grade transcription workflow application, developed with AI assist
 | Deployment packaging | Docker | **Chosen by owner** |
 | Database | PostgreSQL, SQLAlchemy (synchronous, `psycopg` 3 driver), Alembic | **Accepted by owner** (2026-12-22) |
 | Typed API client | `openapi-typescript` (generates types), `openapi-fetch` (client); both pinned exactly | **Accepted by owner** (2026-12-23) |
-| Background jobs | Redis-based queue (Arq or Celery) **or** PostgreSQL-backed queue | Proposed, needs its own ADR |
+| Background jobs | Queue inside PostgreSQL, see [ADR 0004](0004-background-jobs-and-ffmpeg.md) | **Accepted by owner** (2026-12-25) |
 | Object storage | S3-compatible (SeaweedFS locally), see [ADR 0003](0003-file-storage.md) | **Accepted by owner** (2026-12-24) |
 | Authentication | Our own accounts and sessions, see [ADR 0002](0002-accounts-and-sessions.md) | **Accepted by owner** (2026-12-24) |
 | Backend tests | pytest, httpx2 test client | Proposed |

@@ -20,6 +20,8 @@ Option 1, with SeaweedFS locally and `boto3` (Apache 2.0) in `app/integrations/s
 - The browser sends the file, then asks the API to finish. The API checks the size and the first bytes, and deletes files that are not what their name says.
 - A link stops working once its file has arrived, so a checked file cannot be swapped.
 - Storage keys contain only IDs, never file names.
+- Playing and downloading use signed links too, valid for 4 hours, so that a long recording can be heard to the end. Anyone who has such a link can use it until then.
+- A deleted file is hidden at once, and the worker deletes what is stored. The upload link would work again after that, and a check may still be running, so the worker deletes once more about 12 hours later. Only then does the row go.
 
 ## Consequences
 - The storage must be reachable from browsers, and must allow uploads from our own address only (CORS).
@@ -28,4 +30,5 @@ Option 1, with SeaweedFS locally and `boto3` (Apache 2.0) in `app/integrations/s
 - The first bytes show the type, not that the file plays. The full check comes with #25.
 - Nothing yet limits how much one user can store. This needs a decision before launch.
 - Deleting a user deletes the rows, not the files. Files must be deleted first once accounts can be deleted.
+- Before deploying: add a rule to the bucket that removes unfinished uploads in parts, as a safety net.
 - Before deploying: create the bucket, keep it private, and turn on encryption and backups. On Amazon S3 the app needs `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject`, and `s3:ListBucket` (without it, a missing file looks like an outage).

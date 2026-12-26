@@ -1,9 +1,11 @@
 # Added on top of docker-compose.yml while browser tests run (see e2e/global-setup.ts).
 # Tests sign up with made-up addresses, so their emails must never reach the real service in .env.
-# Their files go into a bucket of their own, with a low limit so tests stay fast.
+# They use a database and a bucket of their own, so they never touch your files. Low limits keep
+# the tests fast.
 services:
   backend:
     environment:
+      POSTGRES_DB: e2e
       SMTP_HOST: mailpit
       SMTP_PORT: 1025
       SMTP_SECURITY: none
@@ -12,3 +14,12 @@ services:
       S3_BUCKET: e2e
       MAX_UPLOAD_BYTES: 1048576
       ALLOWED_FILE_TYPES: mp3,wav
+      MAX_AUDIO_DURATION_SECONDS: 60
+  worker:
+    environment:
+      POSTGRES_DB: e2e
+      S3_BUCKET: e2e
+      MAX_AUDIO_DURATION_SECONDS: 60
+  backend-tools: # creates the tables
+    environment:
+      POSTGRES_DB: e2e

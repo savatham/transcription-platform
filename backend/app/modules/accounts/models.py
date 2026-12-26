@@ -16,6 +16,8 @@ class User(TimestampMixin, Base):
     # Stored trimmed and in lower case, so the unique constraint covers every spelling.
     email: Mapped[str] = mapped_column(Text, unique=True)
     password_hash: Mapped[str] = mapped_column(Text)
+    # Each user's files are numbered 1, 2, 3 and so on. Numbers are never used again.
+    last_file_number: Mapped[int] = mapped_column(default=0, server_default="0")
 
 
 class SignInSession(TimestampMixin, Base):

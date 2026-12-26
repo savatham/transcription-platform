@@ -28,7 +28,8 @@ erDiagram
   USER ||--o{ SESSION : "signs in with"
   USER { uuid id PK
     text email UK "trimmed, lower case"
-    text password_hash }
+    text password_hash
+    int last_file_number "numbers are never used again" }
   SESSION { uuid id PK
     uuid user_id FK
     bytea token_hash UK
@@ -48,10 +49,20 @@ erDiagram
     uuid owner_id FK
     text storage_key "never contains the file name"
     text original_filename
+    text title "what the user calls it"
+    int number "1, 2, 3 for each user, null until it has arrived"
     text content_type
     bigint size_bytes
-    timestamptz uploaded_at "null until it has arrived and passed the checks"
-    numeric duration_seconds }
+    text status "uploading, checking, ready, refused or deleted"
+    timestamptz uploaded_at "null until it has arrived"
+    text problem "why it was refused, for the user"
+    float duration_seconds "measured"
+    text prepared_key "the compact audio copy" }
+  JOB { uuid id PK
+    text kind
+    uuid subject_id "what it is about, for example a media file"
+    timestamptz run_after
+    int attempts "the row is deleted when the job is done" }
   TRANSCRIPTION_JOB { uuid id PK
     uuid media_file_id FK
     text status "see job-workflow-states.md"

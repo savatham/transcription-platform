@@ -229,6 +229,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/files/{file_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One of your files */
+        get: operations["get_file_api_v1_files__file_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete a file for good, or cancel its upload */
+        delete: operations["delete_file_api_v1_files__file_id__delete"];
+        options?: never;
+        head?: never;
+        /** Rename a file */
+        patch: operations["rename_file_api_v1_files__file_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/files/{file_id}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Links to play and download a file */
+        get: operations["get_links_api_v1_files__file_id__links_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -256,6 +292,24 @@ export interface components {
         ErrorResponse: {
             error: components["schemas"]["ErrorDetail"];
         };
+        /**
+         * FileLinksResponse
+         * @description Null unless the file is ready. The links work for a few hours.
+         */
+        FileLinksResponse: {
+            /**
+             * Sound Url
+             * @description The compact copy, for any browser
+             */
+            sound_url: string | null;
+            /**
+             * Video Url
+             * @description The original, if it is a video. Not every browser plays all
+             */
+            video_url: string | null;
+            /** Download Url */
+            download_url: string | null;
+        };
         /** FileList */
         FileList: {
             /** Items */
@@ -270,6 +324,13 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Number
+             * @description 1, 2, 3 and so on for each user
+             */
+            number: number;
+            /** Title */
+            title: string;
             /** Original Filename */
             original_filename: string;
             /** Size Bytes */
@@ -279,6 +340,21 @@ export interface components {
              * Format: date-time
              */
             uploaded_at: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "checking" | "ready" | "refused";
+            /**
+             * Problem
+             * @description Why it was refused, for the user
+             */
+            problem: string | null;
+            /**
+             * Duration Seconds
+             * @description Known once the file is ready
+             */
+            duration_seconds: number | null;
         };
         /** HealthResponse */
         HealthResponse: {
@@ -304,6 +380,11 @@ export interface components {
         PasswordResetRequest: {
             /** Email */
             email: string;
+        };
+        /** RenameRequest */
+        RenameRequest: {
+            /** Title */
+            title: string;
         };
         /** ResendRequest */
         ResendRequest: {
@@ -351,6 +432,8 @@ export interface components {
         UploadRules: {
             /** Max Bytes */
             max_bytes: number;
+            /** Max Seconds */
+            max_seconds: number;
             /** File Types */
             file_types: ("mp3" | "wav" | "m4a" | "flac" | "ogg" | "mp4" | "mov" | "webm")[];
         };
@@ -817,6 +900,132 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FileResponse"];
+                };
+            };
+            /** @description Any error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_file_api_v1_files__file_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileResponse"];
+                };
+            };
+            /** @description Any error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_file_api_v1_files__file_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    rename_file_api_v1_files__file_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileResponse"];
+                };
+            };
+            /** @description Any error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_links_api_v1_files__file_id__links_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileLinksResponse"];
                 };
             };
             /** @description Any error */
