@@ -864,6 +864,105 @@
         }
       }
     },
+    "/api/v1/files/{file_id}/transcription/document": {
+      "get": {
+        "tags": [
+          "transcripts"
+        ],
+        "summary": "A transcript as a text, Word or PDF file",
+        "operationId": "download_transcript_api_v1_files__file_id__transcription_document_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "File Id"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "txt",
+                "docx",
+                "pdf"
+              ],
+              "type": "string",
+              "title": "Format"
+            }
+          },
+          {
+            "name": "speakers",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Say who is speaking",
+              "default": true,
+              "title": "Speakers"
+            },
+            "description": "Say who is speaking"
+          },
+          {
+            "name": "times",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Say when each paragraph starts",
+              "default": true,
+              "title": "Times"
+            },
+            "description": "Say when each paragraph starts"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file, with its name in Content-Disposition",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Any error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/transcriptions": {
       "get": {
         "tags": [

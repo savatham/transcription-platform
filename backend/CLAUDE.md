@@ -28,7 +28,7 @@ A module may import `core`, `db`, and `integrations` interfaces. Modules do not 
 - Pydantic models for every request and response. Never return ORM objects directly.
 - One error shape for the whole API (see `docs/coding-standards.md`). Raise domain exceptions; one handler maps them.
 - Settings only via `app/core/config.py`. No `os.environ` elsewhere.
-- Blocking work (transcription, exports) runs as a job, never inside a request.
+- Blocking work (transcription, exports) runs as a job, never inside a request. Exception: downloading one transcript, which takes about a second and is limited to two at a time.
 - Logs: structured, with a request or job ID. Never log audio, transcripts, tokens, or API keys.
 - Dependencies: ask before adding one. Record why in the PR. After editing `pyproject.toml`, run `uv lock` and commit `uv.lock`; the Docker build fails if they disagree.
 

@@ -81,7 +81,7 @@ test("the ball stays with the sound through speed changes, jumps and pauses", as
   expect(await position(page)).toBeGreaterThanOrEqual(16);
   expect(await longestDelay(page, 2_000)).toBeLessThan(ALLOWED_DELAY_MS);
   // Renaming loads the page's data again. The sound and the ball must go on.
-  await page.getByLabel("Name").fill("Interview");
+  await page.getByLabel("Name", { exact: true }).fill("Interview");
   await page.getByRole("button", { name: "Rename" }).click();
   await expect(page.getByRole("heading", { name: "Interview" })).toBeVisible();
   expect(await longestDelay(page, 2_000)).toBeLessThan(ALLOWED_DELAY_MS);
@@ -127,7 +127,7 @@ test("the text can be used with the keyboard and without motion", async ({ page,
   await signUpAsNewUser(page, request);
   await openTranscript(page, "talk.wav", talk(20));
 
-  await page.getByRole("link", { name: "Download recording" }).focus();
+  await page.getByRole("button", { name: "Word", exact: true }).focus();
   await page.keyboard.press("Tab");
   await expect(word(page, 0)).toBeFocused();
   for (const key of ["ArrowDown", "ArrowRight", "ArrowRight", "ArrowLeft"]) {
@@ -139,13 +139,18 @@ test("the text can be used with the keyboard and without motion", async ({ page,
   expect(await position(page)).toBeCloseTo(11 * SECONDS_PER_WORD, 2);
   // Tab leaves the text, and comes back to the same word.
   await page.keyboard.press("Tab");
-  await expect(page.getByLabel("Name")).toBeFocused();
+  await expect(page.getByLabel("Name", { exact: true })).toBeFocused();
   await page.keyboard.press("Shift+Tab");
   await expect(word(page, 11)).toBeFocused();
 
   await expect(ball(page)).toBeHidden();
   await play(page);
-  await expect(word(page, 13)).toHaveClass("now", { timeout: 5_000 });
+  // Looks at every frame: `expect` looks about once a second, and a word lasts only 0.4 s.
+  await page.waitForFunction(
+    () => document.querySelectorAll("[data-start]")[13].className === "now",
+    null,
+    { timeout: 5_000 },
+  );
 });
 
 test("the ball follows the sound of a video that cannot be shown", async ({ page, request }) => {
