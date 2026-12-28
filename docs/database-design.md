@@ -76,7 +76,10 @@ erDiagram
     text text
     float start_seconds
     float end_seconds
-    jsonb words "text, start and end of each word" }
+    jsonb words "text, start and end of each word"
+    text edited_text "null unless the user corrected it"
+    jsonb edited_words
+    int version "counts the changes" }
   REVIEW_EVENT { uuid id PK
     uuid transcription_id FK
     uuid actor_id FK
@@ -88,7 +91,7 @@ erDiagram
     text provider }
 ```
 
-Words are stored inside their segment because they are always read and changed together. The text of a deleted file is deleted by the worker within seconds; the `media_files` row follows later.
+Words are stored inside their segment because they are always read and changed together. `text` and `words` always keep what the engine heard; corrections are stored beside them ([ADR 0006](decisions/0006-editing-transcripts.md)). The text of a deleted file is deleted by the worker within seconds; the `media_files` row follows later.
 
 ## Open questions
 - Ownership model: per user, per team, or per organisation.

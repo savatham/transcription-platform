@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -112,8 +113,12 @@ def test_a_transcript_can_be_read_once_it_is_done(
     assert seen == ["processing"]
     done = browser.get(url(id)).json()
     assert (done["status"], done["is_test"]) == ("transcribed", False)
+    ids = [segment.pop("id") for segment in done["segments"]]
+    assert len(set(ids)) == 2
     assert done["segments"] == [
         {
+            "version": 1,
+            "is_edited": False,
             "speaker": 1,
             "text": "Hello there.",
             "start_seconds": 0.5,
@@ -124,6 +129,8 @@ def test_a_transcript_can_be_read_once_it_is_done(
             ],
         },
         {
+            "version": 1,
+            "is_edited": False,
             "speaker": 2,
             "text": "Hi!",
             "start_seconds": 2.0,
@@ -314,10 +321,18 @@ def test_another_users_transcript_does_not_exist(
     owner.post(url(id))
     work(database, storage, ScriptedEngine())
 
-    document = "/document?format=txt"
-    for method, rest in (("GET", ""), ("POST", ""), ("GET", document)):
-        theirs = stranger.request(method, url(id) + rest)
-        unknown = stranger.request(method, url(str(uuid4())) + rest)
+    segment = owner.get(url(id)).json()["segments"][0]["id"]
+    change = {"text": "Mine", "version": 1}
+    for method, rest in (
+        ("GET", ""),
+        ("POST", ""),
+        ("GET", "/document?format=txt"),
+        ("PUT", f"/segments/{segment}"),
+        ("DELETE", "/edits"),
+    ):
+        body = change if method == "PUT" else None
+        theirs = stranger.request(method, url(id) + rest, json=body)
+        unknown = stranger.request(method, url(str(uuid4())) + rest, json=body)
         assert theirs.status_code == unknown.status_code == 404
         assert theirs.json()["error"]["code"] == unknown.json()["error"]["code"]
     listed = stranger.get("/api/v1/transcriptions", params={"file_id": [id]}).json()
@@ -358,6 +373,95 @@ def test_a_transcript_can_be_downloaded(
         busy = browser.get(address, params=plain)
     assert (busy.status_code, busy.json()["error"]["code"]) == (503, "too_many_downloads")
     assert browser.get(address, params=plain).status_code == 200
+
+
+@pytest.fixture
+def transcribed(
+    browser: TestClient, add_file: Callable[[TestClient], str], database: Engine, storage: S3Storage
+) -> str:
+    """The address of a finished transcript."""
+    address = url(add_file(browser))
+    browser.post(address)
+    work(database, storage, ScriptedEngine())
+    return address
+
+
+def change(browser: TestClient, address: str, text: str, version: int) -> Any:
+    """Correct the first paragraph."""
+    id = browser.get(address).json()["segments"][0]["id"]
+    return browser.put(f"{address}/segments/{id}", json={"text": text, "version": version})
+
+
+def test_a_paragraph_can_be_corrected_and_restored(browser: TestClient, transcribed: str) -> None:
+    original = browser.get(transcribed).json()["segments"]
+
+    saved = change(browser, transcribed, "  Hello \n everyone.\x00 ", 1)
+
+    assert saved.status_code == 200
+    assert saved.json() == {
+        **original[0],
+        "version": 2,
+        "is_edited": True,
+        "text": "Hello everyone.",
+        "words": [
+            {"text": "Hello", "start": 0.5, "end": 1.0},
+            {"text": "everyone.", "start": 1.0, "end": 1.5},
+        ],
+    }
+    assert browser.get(transcribed).json()["segments"] == [saved.json(), original[1]]
+    document = browser.get(f"{transcribed}/document", params={"format": "txt"}).text
+    assert "Hello everyone." in document
+    assert "there" not in document
+
+    assert [browser.delete(f"{transcribed}/edits").status_code for _ in range(2)] == [204, 204]
+    restored = browser.get(transcribed).json()["segments"]
+    assert restored == [{**original[0], "version": 3}, original[1]]
+
+
+def test_an_older_tab_does_not_overwrite_newer_text(browser: TestClient, transcribed: str) -> None:
+    assert change(browser, transcribed, "Newer.", 1).json()["version"] == 2
+
+    older = change(browser, transcribed, "Older.", 1)
+    assert (older.status_code, older.json()["error"]["code"]) == (409, "segment_changed")
+    # The answer to the first save got lost, and the same tab sends it again.
+    again = change(browser, transcribed, "Newer.", 1)
+    assert (again.status_code, again.json()["version"]) == (200, 2)
+
+    browser.delete(f"{transcribed}/edits")
+    assert change(browser, transcribed, "Older.", 2).status_code == 409
+    assert browser.get(transcribed).json()["segments"][0]["text"] == "Hello there."
+
+
+def test_saving_from_two_tabs_at_once_keeps_one(browser: TestClient, transcribed: str) -> None:
+    with ThreadPoolExecutor() as pool:
+        texts = [f"Text {number}." for number in range(6)]
+        answers = list(pool.map(lambda text: change(browser, transcribed, text, 1), texts))
+
+    assert sorted(answer.status_code for answer in answers) == [200, *[409] * 5]
+
+
+def test_an_undone_change_is_no_longer_an_edit(browser: TestClient, transcribed: str) -> None:
+    change(browser, transcribed, "Hello you there.", 1)
+
+    undone = change(browser, transcribed, "Hello there.", 2).json()
+
+    assert (undone["is_edited"], undone["version"]) == (False, 3)
+    assert undone["words"][1] == {"text": "there.", "start": 1.0, "end": 1.5}
+
+
+def test_an_emptied_paragraph_is_left_out_of_the_file(
+    browser: TestClient, transcribed: str
+) -> None:
+    emptied = change(browser, transcribed, " ", 1).json()
+
+    assert (emptied["text"], emptied["words"]) == ("", [])
+    text = browser.get(f"{transcribed}/document", params={"format": "txt"}).text
+    assert "Speaker 1" not in text
+    assert "Hi!" in text
+
+
+def test_text_that_is_too_long_is_refused(browser: TestClient, transcribed: str) -> None:
+    assert change(browser, transcribed, "a" * 20_001, 1).status_code == 422
 
 
 def test_only_checked_files_can_be_transcribed(

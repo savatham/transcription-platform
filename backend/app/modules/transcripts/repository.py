@@ -6,7 +6,7 @@ Every query for a user needs the owner, so nobody can reach another user's trans
 from collections.abc import Collection
 from uuid import UUID
 
-from sqlalchemy import Select, delete, select
+from sqlalchemy import Select, delete, select, update
 from sqlalchemy.orm import Session
 
 from app.modules.media.models import FileStatus, MediaFile
@@ -38,6 +38,28 @@ def find_for_file(db: Session, owner_id: UUID, file_id: UUID) -> Transcription |
 def list_segments(db: Session, transcription_id: UUID) -> list[TranscriptSegment]:
     query = select(TranscriptSegment).where(TranscriptSegment.transcription_id == transcription_id)
     return list(db.scalars(query.order_by(TranscriptSegment.position)))
+
+
+def lock_segment(
+    db: Session, owner_id: UUID, file_id: UUID, segment_id: UUID
+) -> TranscriptSegment | None:
+    transcriptions = _of_user(owner_id).where(Transcription.media_file_id == file_id)
+    query = select(TranscriptSegment).where(
+        TranscriptSegment.id == segment_id,
+        TranscriptSegment.transcription_id.in_(transcriptions.with_only_columns(Transcription.id)),
+    )
+    return db.scalar(query.with_for_update())
+
+
+def remove_edits(db: Session, transcription_id: UUID) -> None:
+    db.execute(
+        update(TranscriptSegment)
+        .where(
+            TranscriptSegment.transcription_id == transcription_id,
+            TranscriptSegment.edited_text.is_not(None),
+        )
+        .values(edited_text=None, edited_words=None, version=TranscriptSegment.version + 1)
+    )
 
 
 def lock_unfinished(db: Session, id: UUID) -> tuple[Transcription, MediaFile] | None:

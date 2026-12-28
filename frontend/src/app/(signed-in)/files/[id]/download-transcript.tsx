@@ -10,7 +10,13 @@ const FORMATS = [
   { format: "docx", name: "Word" },
 ];
 
-export function DownloadTranscript({ id }: { id: string }) {
+type Props = {
+  id: string;
+  /** Saves the latest corrections. False if that did not work. */
+  saveFirst: () => Promise<boolean>;
+};
+
+export function DownloadTranscript({ id, saveFirst }: Props) {
   const [speakers, setSpeakers] = useState(true);
   const [times, setTimes] = useState(true);
   const [preparing, setPreparing] = useState("");
@@ -21,7 +27,11 @@ export function DownloadTranscript({ id }: { id: string }) {
     setPreparing(format);
     setError("");
     const options = new URLSearchParams({ format, speakers: `${speakers}`, times: `${times}` });
-    setError((await save(`/files/${id}/transcript-file?${options}`)) ?? "");
+    const isSaved = await saveFirst();
+    const problem = isSaved
+      ? await save(`/files/${id}/transcript-file?${options}`)
+      : "Your latest corrections are not saved yet, so they would be missing in the file.";
+    setError(problem ?? "");
     setPreparing("");
   }
 

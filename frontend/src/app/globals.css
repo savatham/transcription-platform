@@ -484,6 +484,91 @@ dialog::backdrop {
   color: var(--muted);
 }
 
+.transcript textarea {
+  display: block;
+  width: 100%;
+  padding: 0.5rem 0.65rem;
+  overflow: hidden;
+  font: inherit;
+  color: inherit;
+  resize: none;
+  background: var(--page);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+/* While its part of the recording plays. */
+.transcript textarea.now {
+  border-color: var(--accent);
+  box-shadow: inset 0.3rem 0 var(--accent);
+}
+
+.edit-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding: 0.6rem 0.5rem;
+  margin: 0 -0.5rem; /* also covers the outline of the open paragraph */
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+
+.edit-bar .choices {
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.edit-bar .choices .button {
+  padding: 0.4rem 0.75rem;
+}
+
+.edit-bar .button[aria-disabled="true"] {
+  cursor: default;
+}
+
+.button[aria-pressed="true"] {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
+.synced .hint:last-of-type {
+  margin-bottom: 0.75rem;
+}
+
+/* Leaves room for the text on a phone. */
+@media (max-width: 40rem) {
+  .sticky-player.card {
+    gap: 0.5rem;
+    padding: 0.6rem 1rem;
+  }
+
+  .sticky-player .button {
+    padding: 0.4rem 0.75rem;
+  }
+}
+
+.conflict {
+  max-height: 45vh;
+  margin-bottom: 0.75rem;
+  overflow-y: auto;
+}
+
+.conflict p,
+.conflict blockquote {
+  margin: 0 0 0.5rem;
+}
+
+.conflict blockquote {
+  padding: 0.5rem 0.75rem;
+  overflow-wrap: anywhere;
+  background: var(--page);
+  border-left: 0.25rem solid var(--border);
+}
+
+.conflict .button {
+  margin-bottom: 0.75rem;
+}
+
 .input-with-button {
   display: flex;
   gap: 0.5rem;
@@ -498,4 +583,15 @@ dialog::backdrop {
   display: flex;
   gap: 1rem;
   margin-top: 1rem;
+}
+
+/* Above the bar, not behind it. */
+.synced:has(+ .edit-bar) .follow {
+  bottom: 5rem;
+}
+
+@media (max-width: 40rem) {
+  .synced:has(+ .edit-bar) .follow {
+    bottom: 7.5rem; /* the bar has two rows there */
+  }
 }

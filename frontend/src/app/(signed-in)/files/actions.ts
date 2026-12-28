@@ -4,10 +4,11 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { getApiClient } from "@/lib/api/client";
-import { errorFrom } from "@/lib/api/error";
+import { errorFrom, UNREACHABLE } from "@/lib/api/error";
 import type { components } from "@/lib/api/schema";
 
 import { loadFiles, loadTranscription, type PageQuery, snapshot } from "./load";
+import type { SaveResult } from "./[id]/save-queue";
 import { progressOf } from "./status";
 
 type Upload = components["schemas"]["UploadResponse"];
@@ -65,6 +66,46 @@ export async function startTranscription(id: string): Promise<string | null> {
     return (await api.POST("/api/v1/files/{file_id}/transcription", { params })).error;
   });
   if (!error) revalidatePath("/files", "layout");
+  return error;
+}
+
+/** Corrects one paragraph. The page is not loaded again, because that is slow for a long text. */
+export async function saveSegment(
+  id: string,
+  segmentId: string,
+  text: string,
+  version: number,
+): Promise<SaveResult> {
+  let result: SaveResult | undefined;
+  const error = await errorFrom(async () => {
+    const api = await getApiClient();
+    const { data, error, response } = await api.PUT(
+      "/api/v1/files/{file_id}/transcription/segments/{segment_id}",
+      { params: { path: { file_id: id, segment_id: segmentId } }, body: { text, version } },
+    );
+    if (data) result = { segment: data };
+    if (!error) return;
+    if (response.status === 409) {
+      const newer = (await loadTranscription(id))?.segments.find((item) => item.id === segmentId);
+      if (newer) result = { newer };
+    }
+    if (response.status === 404) result = { gone: error.error.message };
+    // Signing in again, in another tab, also lets it go on.
+    const temporary = response.status >= 500 || response.status === 401;
+    result ??= { error: error.error.message, temporary };
+    return error;
+  });
+  return result ?? { error: error ?? UNREACHABLE, temporary: true };
+}
+
+/** Drops all corrections. Returns the message to show if it fails. */
+export async function restoreOriginal(id: string): Promise<string | null> {
+  const error = await errorFrom(async () => {
+    const api = await getApiClient();
+    const params = { path: { file_id: id } };
+    return (await api.DELETE("/api/v1/files/{file_id}/transcription/edits", { params })).error;
+  });
+  if (!error) revalidatePath(`/files/${id}`);
   return error;
 }
 

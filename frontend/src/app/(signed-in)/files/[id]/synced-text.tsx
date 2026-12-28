@@ -1,14 +1,31 @@
 "use client";
 
-import { memo, type KeyboardEvent, type MouseEvent, useEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  memo,
+  type KeyboardEvent,
+  type MouseEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
-import type { components } from "@/lib/api/schema";
 import { findWord, flightProgress } from "@/lib/bounce";
 import { clockTime } from "@/lib/duration";
 
+import { ParagraphBox } from "./paragraph-box";
 import { usePlayback } from "./playback";
+import type { Segment } from "./save-queue";
 
-type Segment = components["schemas"]["SegmentResponse"];
+type Props = {
+  segments: Segment[];
+  isEditing: boolean;
+  /** The paragraph that is open for typing. */
+  openId: string | null;
+  /** The paragraph to go back to if what had the focus is gone. */
+  returnTo: { id: string } | null;
+  onOpen: (segment: Segment, caret: number) => void;
+};
 
 const BOUNCE_PIXELS = 14;
 // Scroll events arrive a little after the scrolling. Until then, they are our own.
@@ -19,7 +36,7 @@ const SCROLL_KEYS = ["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown"
  * The text, with a ball that follows the recording. A long recording has some 18,000 words, so the
  * moving parts change the page directly instead of having React compare every word again.
  */
-export function SyncedText({ segments }: { segments: Segment[] }) {
+export function SyncedText({ segments, isEditing, openId, returnTo, onOpen }: Props) {
   const { player } = usePlayback();
   const area = useRef<HTMLDivElement>(null);
   const ball = useRef<HTMLDivElement>(null);
@@ -55,7 +72,7 @@ export function SyncedText({ segments }: { segments: Segment[] }) {
   useEffect(() => {
     const [box, dot] = [area.current, ball.current];
     if (!player || !box || !dot) return;
-    const { starts, elements } = wordsInTime(box, segments);
+    const { starts, elements } = wordsInTime(box);
     let current: HTMLElement | undefined;
     let frame = 0;
 
@@ -77,7 +94,7 @@ export function SyncedText({ segments }: { segments: Segment[] }) {
     };
     const start = () => {
       cancelAnimationFrame(frame);
-      setFollowing(true);
+      setFollowing(openId === null); // scrolling away would disturb the typing
       current?.classList.remove("now");
       current = undefined; // so that the page scrolls to it
       run();
@@ -128,13 +145,37 @@ export function SyncedText({ segments }: { segments: Segment[] }) {
       current?.classList.remove("now");
       dot.hidden = true;
     };
-  }, [player, segments]);
+  }, [player, segments, openId]);
+
+  // Only one word can be reached with Tab. The arrow keys pass that on.
+  useEffect(() => {
+    const box = area.current;
+    const first = box?.querySelector<HTMLElement>("[data-start]");
+    if (first && !box?.querySelector("[data-start][tabindex]")) makeReachable(box, first);
+  }, [segments, isEditing, openId]);
+
+  useEffect(() => {
+    if (returnTo === null || document.activeElement !== document.body) return;
+    const word = document.getElementById(returnTo.id)?.querySelector<HTMLElement>("[data-start]");
+    if (!word) return;
+    makeReachable(area.current, word);
+    word.focus({ preventScroll: true });
+  }, [returnTo]);
 
   const jump = (word: HTMLElement) => {
     if (!player) return;
     setFollowing(true);
     makeReachable(area.current, word);
     seek(player, Number(word.dataset.start));
+  };
+
+  const open = (word: HTMLElement) => {
+    const segment = segments.find(({ id }) => id === word.closest("li")?.id);
+    if (!segment) return;
+    if (player?.paused)
+      seek(player, Number(word.dataset.start)); // to listen to this place
+    else if (player) setFollowing(false);
+    onOpen(segment, caretAt(segment, word));
   };
 
   const followAgain = () => {
@@ -146,14 +187,14 @@ export function SyncedText({ segments }: { segments: Segment[] }) {
   const onClick = (event: MouseEvent) => {
     const word = wordAt(event.target);
     // Selecting text to copy it also ends in a click.
-    if (word && window.getSelection()?.isCollapsed !== false) jump(word);
+    if (word && window.getSelection()?.isCollapsed !== false) (isEditing ? open : jump)(word);
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
     const word = wordAt(event.target);
     if (!word || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key === "Enter" || event.key === " ") {
-      jump(word);
+      (isEditing ? open : jump)(word);
     } else {
       const target = neighbour(area.current, word, event.key);
       if (target === undefined) return;
@@ -170,11 +211,17 @@ export function SyncedText({ segments }: { segments: Segment[] }) {
   return (
     <div ref={area} className="synced">
       <p id="word-keys" className="hint">
-        Select a word to jump to it. With the keyboard, use the arrow keys and Enter.
+        {isEditing ? "Select a word to correct its paragraph." : "Select a word to jump to it."}{" "}
+        With the keyboard, use the arrow keys and Enter.
       </p>
+      {isEditing && (
+        <p id="edit-keys" className="hint">
+          Your corrections are saved by themselves. Enter closes the paragraph.
+        </p>
+      )}
       {/* The words inside take the keyboard focus, one at a time. */}
       <div onClick={onClick} onKeyDown={onKeyDown}>
-        <Words segments={segments} />
+        <Words segments={segments} isEditing={isEditing} openId={openId} />
       </div>
       <div ref={ball} className="ball" aria-hidden="true" hidden />
       {player && hasLeft && (
@@ -188,40 +235,50 @@ export function SyncedText({ segments }: { segments: Segment[] }) {
   );
 }
 
-const Words = memo(function Words({ segments }: { segments: Segment[] }) {
-  const first = segments.findIndex((segment) => segment.words.length > 0);
+type WordsProps = Pick<Props, "segments" | "isEditing" | "openId">;
+
+const Words = memo(function Words({ segments, isEditing, openId }: WordsProps) {
   return (
     <ol className="transcript">
-      {segments.map((segment, position) => (
-        <li key={position}>
-          <p className="speaker">
-            Speaker {segment.speaker} <span>{clockTime(Math.floor(segment.start_seconds))}</span>
-          </p>
-          <p>
-            {segment.words.map((word, index) => (
-              <Word key={index} word={word} isFirst={position === first && index === 0} />
-            ))}
-            {segment.words.length === 0 && segment.text}
-          </p>
-        </li>
-      ))}
+      {segments.map(
+        (segment) =>
+          // The user can leave a paragraph out by emptying it.
+          (segment.text || isEditing) && (
+            <Paragraph key={segment.id} segment={segment} isOpen={segment.id === openId} />
+          ),
+      )}
     </ol>
   );
 });
 
-function Word({ word, isFirst }: { word: Segment["words"][number]; isFirst: boolean }) {
-  // Only one word can be reached with Tab. The arrow keys pass that on; see makeReachable.
-  const reachable = isFirst
-    ? { tabIndex: 0, role: "button", "aria-describedby": "word-keys" }
-    : undefined;
+const Paragraph = memo(function Paragraph({
+  segment,
+  isOpen,
+}: {
+  segment: Segment;
+  isOpen: boolean;
+}) {
+  const { start_seconds: start, text } = segment;
+  const words = segment.words.length > 0 ? segment.words : [{ start, text: text || "(empty)" }];
   return (
-    <>
-      <span data-start={word.start} {...reachable}>
-        {word.text}
-      </span>{" "}
-    </>
+    <li id={segment.id}>
+      <p className="speaker">
+        Speaker {segment.speaker} <span>{clockTime(Math.floor(start))}</span>
+      </p>
+      {isOpen ? (
+        <ParagraphBox segment={segment} />
+      ) : (
+        <p>
+          {words.map((word, index) => (
+            <Fragment key={index}>
+              <span data-start={word.start}>{word.text}</span>{" "}
+            </Fragment>
+          ))}
+        </p>
+      )}
+    </li>
   );
-}
+});
 
 const allWords = (area: HTMLElement) =>
   Array.from(area.querySelectorAll<HTMLElement>("[data-start]"));
@@ -230,9 +287,13 @@ const wordAt = (target: EventTarget | null) =>
   target instanceof Element ? target.closest<HTMLElement>("[data-start]") : null;
 
 /** Sorted, because people who talk at the same time have words that overlap. */
-function wordsInTime(area: HTMLElement, segments: Segment[]) {
-  const times = segments.flatMap((segment) => segment.words.map((word) => word.start));
-  const words = allWords(area).map((element, index) => ({ element, start: times[index] }));
+function wordsInTime(area: HTMLElement) {
+  // The paragraph that is open for typing counts as one word.
+  const found = area.querySelectorAll<HTMLElement>("[data-start], [data-box-start]");
+  const words = Array.from(found, (element) => ({
+    element,
+    start: Number(element.dataset.start ?? element.dataset.boxStart),
+  }));
   words.sort((a, b) => a.start - b.start);
   return {
     starts: words.map((word) => word.start),
@@ -240,17 +301,25 @@ function wordsInTime(area: HTMLElement, segments: Segment[]) {
   };
 }
 
+/** The place of a word in the text of its paragraph. */
+function caretAt(segment: Segment, word: HTMLElement) {
+  const words = Array.from(word.parentElement?.querySelectorAll("[data-start]") ?? []);
+  const before = segment.words.slice(0, words.indexOf(word));
+  return before.reduce((length, { text }) => length + text.length + 1, 0);
+}
+
 function seek(player: HTMLMediaElement, seconds: number) {
   player.currentTime = seconds;
 }
 
 function makeReachable(area: HTMLElement | null, word: HTMLElement) {
-  const before = area?.querySelector("[data-start][tabindex]");
+  const before = area?.querySelectorAll("[data-start][tabindex]") ?? [];
   for (const name of ["tabindex", "role", "aria-describedby"]) {
-    const value = before?.getAttribute(name);
-    before?.removeAttribute(name);
-    if (value) word.setAttribute(name, value);
+    for (const other of before) other.removeAttribute(name);
   }
+  word.setAttribute("tabindex", "0");
+  word.setAttribute("role", "button");
+  word.setAttribute("aria-describedby", "word-keys");
 }
 
 /** Where an arrow key leads: null at either end, undefined for any other key. */
@@ -286,8 +355,8 @@ function moveBall(
   progress: number,
 ) {
   const from = word ?? next;
-  ball.hidden = !from;
-  if (!from) return;
+  ball.hidden = !from || from instanceof HTMLTextAreaElement;
+  if (!from || ball.hidden) return;
   const origin = area.getBoundingClientRect();
   const start = top(from, origin);
   const end = word && next && progress > 0 ? top(next, origin) : start;

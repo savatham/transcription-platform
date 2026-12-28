@@ -4,33 +4,14 @@ import { resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 
 import { signUpAsNewUser } from "./accounts";
-import { choose, wav } from "./recordings";
+import { choose } from "./recordings";
+import { now, openTranscript, pause, play, player, position, talk, word } from "./transcripts";
 
 // The test engine gives every word 0.4 seconds, one after the other from the start.
 const SECONDS_PER_WORD = 0.4;
 const ALLOWED_DELAY_MS = 150;
 
-const talk = (seconds: number) => wav(seconds * 32_000 + 44);
-
-const player = (page: Page) => page.getByLabel(/^Recording: /);
-const now = (page: Page) => page.locator(".now");
 const ball = (page: Page) => page.locator(".ball");
-const word = (page: Page, index: number) => page.locator("[data-start]").nth(index);
-
-async function openTranscript(page: Page, name: string, content: Buffer) {
-  await choose(page, name, content);
-  await page.getByRole("button", { name: `Transcribe: ${name}` }).click({ timeout: 20_000 });
-  await expect(page.getByRole("row", { name: new RegExp(name) })).toContainText("Transcribed", {
-    timeout: 20_000,
-  });
-  await page.getByRole("link", { name }).click();
-  await player(page).evaluate((audio: HTMLAudioElement) => (audio.muted = true));
-}
-
-const play = (page: Page) => player(page).evaluate((audio: HTMLAudioElement) => audio.play());
-const pause = (page: Page) => player(page).evaluate((audio: HTMLAudioElement) => audio.pause());
-const position = (page: Page) =>
-  player(page).evaluate((audio: HTMLAudioElement) => audio.currentTime);
 
 /** Watches every frame for a while. Returns the longest time that a wrong word was marked. */
 const longestDelay = (page: Page, milliseconds: number) =>
@@ -127,7 +108,7 @@ test("the text can be used with the keyboard and without motion", async ({ page,
   await signUpAsNewUser(page, request);
   await openTranscript(page, "talk.wav", talk(20));
 
-  await page.getByRole("button", { name: "Word", exact: true }).focus();
+  await page.getByRole("button", { name: "Edit text" }).focus();
   await page.keyboard.press("Tab");
   await expect(word(page, 0)).toBeFocused();
   for (const key of ["ArrowDown", "ArrowRight", "ArrowRight", "ArrowLeft"]) {
