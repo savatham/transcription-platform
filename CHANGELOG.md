@@ -5,6 +5,8 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added
+- Sign up, sign in and sign out with email and password. A code sent by email proves the address before the account is created, and replaces a forgotten password.
+- Local test inbox (Mailpit) at http://127.0.0.1:8025.
 - One error shape for every API error, a request ID on every response, JSON logs, and settings checked at startup.
 - Typed API client generated from the committed contract (`contract/openapi.json`), with checks that fail when either is out of date.
 - Database foundation: SQLAlchemy, Alembic migrations, and a readiness check at `/api/v1/health/ready`.

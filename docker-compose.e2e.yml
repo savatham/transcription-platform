@@ -1,0 +1,10 @@
+# Added on top of docker-compose.yml while browser tests run (see e2e/global-setup.ts).
+# Tests sign up with made-up addresses, so their emails must never reach the real service in .env.
+services:
+  backend:
+    environment:
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      SMTP_SECURITY: none
+      SMTP_USERNAME: ""
+      SMTP_PASSWORD: ""

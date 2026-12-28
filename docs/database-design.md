@@ -25,7 +25,25 @@ erDiagram
   TRANSCRIPT ||--o{ REVIEW_EVENT : "is audited by"
   TRANSCRIPTION_JOB ||--o{ ASR_USAGE : meters
 
-  USER { uuid id PK "or external subject ID if SSO" }
+  USER ||--o{ SESSION : "signs in with"
+  USER { uuid id PK
+    text email UK "trimmed, lower case"
+    text password_hash }
+  SESSION { uuid id PK
+    uuid user_id FK
+    bytea token_hash UK
+    timestamptz expires_at }
+  EMAIL_VERIFICATION { uuid id PK "known only to the browser that asked"
+    text email
+    text purpose "sign_up or reset_password"
+    bytea code_hash
+    text password_hash "sign-up only, until the account exists"
+    int guesses
+    timestamptz expires_at
+    timestamptz created_at "forgotten after an hour, at the next code or sign-in" }
+  SIGN_IN_ATTEMPT { uuid id PK
+    text email "also unknown addresses"
+    timestamptz created_at "forgotten after the window" }
   MEDIA_FILE { uuid id PK
     uuid owner_id FK
     text storage_key
@@ -63,7 +81,6 @@ erDiagram
 ```
 
 ## Open questions
-- Users: own table vs external identity only (depends on the auth ADR).
 - Ownership model: per user, per team, or per organisation.
 - Word-level timings: store per word (large) or keep the vendor response in object storage and store segments only.
 - Retention periods for audio, transcripts, and audit events.

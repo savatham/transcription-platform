@@ -19,7 +19,7 @@ An enterprise-grade transcription workflow application, developed with AI assist
 | Typed API client | `openapi-typescript` (generates types), `openapi-fetch` (client); both pinned exactly | **Accepted by owner** (2026-12-23) |
 | Background jobs | Redis-based queue (Arq or Celery) **or** PostgreSQL-backed queue | Proposed, needs its own ADR |
 | Object storage | S3-compatible (MinIO locally) | Proposed, needs its own ADR |
-| Authentication | OIDC/SSO | Proposed, needs its own ADR |
+| Authentication | Our own accounts and sessions, see [ADR 0002](0002-accounts-and-sessions.md) | **Accepted by owner** (2026-12-24) |
 | Backend tests | pytest, httpx2 test client | Proposed |
 | End-to-end tests | Playwright | Proposed |
 | Linting and types | ruff, mypy (strict); ESLint, Prettier, TypeScript strict | Proposed |

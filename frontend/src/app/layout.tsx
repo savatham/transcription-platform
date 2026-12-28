@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Transcription platform",
+  title: { default: "Transcription platform", template: "%s · Transcription platform" },
   description: "Upload audio, review the transcript, and export it.",
 };
 
