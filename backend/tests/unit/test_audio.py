@@ -9,6 +9,9 @@ import pytest
 
 from app.integrations.audio import UnreadableAudio, make_compact_copy
 
+# Three seconds of sound, beginning three seconds after the picture.
+LATE_SOUND = ("-itsoffset", "3", "-f", "lavfi", "-i", "sine=duration=3")
+
 
 def record(path: Path, *arguments: str) -> None:
     command = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", *arguments, "-y", str(path)]
@@ -55,3 +58,16 @@ def test_a_full_disk_is_not_blamed_on_the_file(tmp_path: Path) -> None:
 
     with pytest.raises(RuntimeError):
         make_compact_copy(source, "mp3", Path("/dev/full"), 60)
+
+
+def test_sound_that_starts_late_stays_late(tmp_path: Path) -> None:
+    """The transcript is timed to the copy, but people watch the original video."""
+    source, copy = tmp_path / "talk.mp4", tmp_path / "copy"
+    record(source, "testsrc=duration=6:size=64x64:rate=5", *LATE_SOUND)
+
+    make_compact_copy(source, "mp4", copy, 60)
+
+    command = ["ffmpeg", "-i", str(copy), "-af", "silencedetect=d=1", "-f", "null", "-"]
+    found = subprocess.run(command, capture_output=True, text=True, check=True).stderr  # noqa: S603
+    silence_ends = float(found.split("silence_end: ")[1].split()[0])
+    assert silence_ends == pytest.approx(3, abs=0.1)

@@ -442,6 +442,8 @@ export interface components {
             start_seconds: number;
             /** End Seconds */
             end_seconds: number;
+            /** Words */
+            words: components["schemas"]["WordResponse"][];
         };
         /** SignUpConfirmation */
         SignUpConfirmation: {
@@ -557,6 +559,18 @@ export interface components {
              * Format: uuid
              */
             verification_id: string;
+        };
+        /** WordResponse */
+        WordResponse: {
+            /** Text */
+            text: string;
+            /**
+             * Start
+             * @description Seconds from the start of the recording
+             */
+            start: number;
+            /** End */
+            end: number;
         };
     };
     responses: never;
