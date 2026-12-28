@@ -1,5 +1,6 @@
 # Added on top of docker-compose.yml while browser tests run (see e2e/global-setup.ts).
 # Tests sign up with made-up addresses, so their emails must never reach the real service in .env.
+# Their files go into a bucket of their own, with a low limit so tests stay fast.
 services:
   backend:
     environment:
@@ -8,3 +9,6 @@ services:
       SMTP_SECURITY: none
       SMTP_USERNAME: ""
       SMTP_PASSWORD: ""
+      S3_BUCKET: e2e
+      MAX_UPLOAD_BYTES: 1048576
+      ALLOWED_FILE_TYPES: mp3,wav

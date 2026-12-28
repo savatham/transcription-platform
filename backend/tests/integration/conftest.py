@@ -1,15 +1,22 @@
 """Gives integration tests a real PostgreSQL database, created empty and dropped afterwards."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 from alembic import command
 from alembic.config import Config
+from fastapi.testclient import TestClient
 from sqlalchemy import URL, Engine, create_engine, text
+from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
+from app.db.session import get_session
+from app.integrations.email import Email, get_email_sender
+from app.main import create_app
+
+NewBrowser = Callable[..., TestClient]
 
 
 def require_test_database(url: URL) -> str:
@@ -51,3 +58,26 @@ def database(empty_database: Engine) -> Engine:
         config.attributes["connection"] = connection
         command.upgrade(config, "head")
     return empty_database
+
+
+@pytest.fixture
+def inbox() -> list[Email]:
+    return []
+
+
+@pytest.fixture
+def new_browser(database: Engine, inbox: list[Email]) -> NewBrowser:
+    """Each call returns a client with its own cookies, all sharing one database."""
+
+    def open_browser(**settings: object) -> TestClient:
+        def session() -> Iterator[Session]:
+            with Session(database) as db:
+                yield db
+
+        app = create_app()
+        app.dependency_overrides[get_session] = session
+        app.dependency_overrides[get_email_sender] = lambda: inbox.append
+        app.dependency_overrides[get_settings] = lambda: Settings().model_copy(update=settings)
+        return TestClient(app)
+
+    return open_browser

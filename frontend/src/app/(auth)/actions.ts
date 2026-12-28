@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { getApiClient, SESSION_COOKIE } from "@/lib/api/client";
-import type { components } from "@/lib/api/schema";
+import { errorFrom } from "@/lib/api/error";
 import {
   clearPendingVerification,
   getPendingVerification,
@@ -14,22 +14,7 @@ import { keepSessionCookie } from "@/lib/session";
 
 export type AuthState = { email: string; error: string; notice?: string };
 
-type ApiError = components["schemas"]["ErrorResponse"];
-
-const UNREACHABLE = "We can't reach the service right now. Please try again in a moment.";
-
 const text = (form: FormData, name: string) => String(form.get(name) ?? "");
-
-/** Runs an API call and returns the message to show, or null if it worked. */
-async function errorFrom(call: () => Promise<ApiError | undefined>): Promise<string | null> {
-  try {
-    return (await call())?.error.message ?? null;
-  } catch (error) {
-    // Only the kind of error: nothing the user typed may reach the logs.
-    console.error(`Account request failed: ${error instanceof Error ? error.name : "unknown"}`);
-    return UNREACHABLE;
-  }
-}
 
 export async function signIn(_previous: AuthState, form: FormData): Promise<AuthState> {
   const email = text(form, "email");
