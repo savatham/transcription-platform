@@ -145,7 +145,12 @@ test("the text can be used with the keyboard and without motion", async ({ page,
 
   await expect(ball(page)).toBeHidden();
   await play(page);
-  await expect(word(page, 13)).toHaveClass("now", { timeout: 5_000 });
+  // Looks at every frame: `expect` looks about once a second, and a word lasts only 0.4 s.
+  await page.waitForFunction(
+    () => document.querySelectorAll("[data-start]")[13].className === "now",
+    null,
+    { timeout: 5_000 },
+  );
 });
 
 test("the ball follows the sound of a video that cannot be shown", async ({ page, request }) => {
