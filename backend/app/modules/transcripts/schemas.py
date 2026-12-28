@@ -25,11 +25,22 @@ class WordResponse(BaseModel):
 class SegmentResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
+    id: UUID
+    version: Annotated[int, Field(description="Send it along when saving a change")]
+    is_edited: Annotated[bool, Field(description="Differs from what the engine heard")]
     speaker: Annotated[int, Field(description="1, 2, 3 in the order they first speak")]
-    text: str
+    text: Annotated[str, Field(validation_alias=AliasChoices("current_text", "text"))]
     start_seconds: float
     end_seconds: float
-    words: list[WordResponse]
+    words: Annotated[
+        list[WordResponse], Field(validation_alias=AliasChoices("current_words", "words"))
+    ]
+
+
+class SegmentChange(BaseModel):
+    # Some 25 minutes of speech without a pause. Comparing longer texts would take too long.
+    text: Annotated[str, Field(max_length=20_000, description="Empty to leave it out")]
+    version: Annotated[int, Field(description="The version that was changed")]
 
 
 class TranscriptionResponse(TranscriptionStatusResponse):

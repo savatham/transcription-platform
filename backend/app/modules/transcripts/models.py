@@ -49,7 +49,10 @@ class TimedWord(TypedDict):
 
 class TranscriptSegment(TimestampMixin, Base):
     __tablename__ = "segments"
-    __table_args__ = (UniqueConstraint("transcription_id", "position"),)
+    __table_args__ = (
+        UniqueConstraint("transcription_id", "position"),
+        CheckConstraint("(edited_text IS NULL) = (edited_words IS NULL)", name="edited"),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     transcription_id: Mapped[UUID] = mapped_column(
@@ -62,3 +65,20 @@ class TranscriptSegment(TimestampMixin, Base):
     end_seconds: Mapped[float] = mapped_column(Double)
     # Always read and changed together with their segment, so not a table of their own.
     words: Mapped[list[TimedWord]] = mapped_column(JSONB)
+    # The user's corrections. The columns above always keep what the engine heard.
+    edited_text: Mapped[str | None] = mapped_column(Text)
+    edited_words: Mapped[list[TimedWord] | None] = mapped_column(JSONB(none_as_null=True))
+    # Counts the changes, so that an older browser tab cannot overwrite newer text.
+    version: Mapped[int] = mapped_column(default=1, server_default="1")
+
+    @property
+    def is_edited(self) -> bool:
+        return self.edited_text is not None
+
+    @property
+    def current_text(self) -> str:
+        return self.text if self.edited_text is None else self.edited_text
+
+    @property
+    def current_words(self) -> list[TimedWord]:
+        return self.words if self.edited_words is None else self.edited_words

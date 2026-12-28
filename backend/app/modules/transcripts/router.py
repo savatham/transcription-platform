@@ -7,8 +7,9 @@ from fastapi import APIRouter, Query, Response, status
 from app.modules.accounts.dependencies import CurrentUser, DbSession
 from app.modules.transcripts import service
 from app.modules.transcripts.documents import CONTENT_TYPES, DocumentFormat
-from app.modules.transcripts.models import Transcription
+from app.modules.transcripts.models import Transcription, TranscriptSegment
 from app.modules.transcripts.schemas import (
+    SegmentChange,
     SegmentResponse,
     TranscriptionResponse,
     TranscriptionStatusList,
@@ -41,6 +42,27 @@ def get_transcription(file_id: UUID, user: CurrentUser, db: DbSession) -> Transc
         is_test=transcription.engine == "fake",
         segments=[SegmentResponse.model_validate(segment) for segment in segments],
     )
+
+
+@router.put(
+    "/files/{file_id}/transcription/segments/{segment_id}",
+    response_model=SegmentResponse,
+    summary="Correct the text of one paragraph. Safe to repeat",
+    description="Unchanged words keep their times. New words share the time between them.",
+)
+def change_segment(
+    file_id: UUID, segment_id: UUID, change: SegmentChange, user: CurrentUser, db: DbSession
+) -> TranscriptSegment:
+    return service.change_text(db, user.id, file_id, segment_id, change.text, change.version)
+
+
+@router.delete(
+    "/files/{file_id}/transcription/edits",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Bring back the original text. Safe to repeat",
+)
+def restore_original(file_id: UUID, user: CurrentUser, db: DbSession) -> None:
+    service.restore_original(db, user.id, file_id)
 
 
 @router.get(

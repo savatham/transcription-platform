@@ -283,6 +283,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/files/{file_id}/transcription/segments/{segment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Correct the text of one paragraph. Safe to repeat
+         * @description Unchanged words keep their times. New words share the time between them.
+         */
+        put: operations["change_segment_api_v1_files__file_id__transcription_segments__segment_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/{file_id}/transcription/edits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Bring back the original text. Safe to repeat */
+        delete: operations["restore_original_api_v1_files__file_id__transcription_edits_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/files/{file_id}/transcription/document": {
         parameters: {
             query?: never;
@@ -446,8 +483,36 @@ export interface components {
              */
             verification_id: string;
         };
+        /** SegmentChange */
+        SegmentChange: {
+            /**
+             * Text
+             * @description Empty to leave it out
+             */
+            text: string;
+            /**
+             * Version
+             * @description The version that was changed
+             */
+            version: number;
+        };
         /** SegmentResponse */
         SegmentResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Version
+             * @description Send it along when saving a change
+             */
+            version: number;
+            /**
+             * Is Edited
+             * @description Differs from what the engine heard
+             */
+            is_edited: boolean;
             /**
              * Speaker
              * @description 1, 2, 3 in the order they first speak
@@ -1220,6 +1285,71 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TranscriptionStatusResponse"];
                 };
+            };
+            /** @description Any error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    change_segment_api_v1_files__file_id__transcription_segments__segment_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+                segment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SegmentChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SegmentResponse"];
+                };
+            };
+            /** @description Any error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    restore_original_api_v1_files__file_id__transcription_edits_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Any error */
             default: {

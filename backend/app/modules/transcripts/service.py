@@ -19,6 +19,7 @@ from app.modules.transcripts.documents import (
     write,
 )
 from app.modules.transcripts.models import Transcription, TranscriptionStatus, TranscriptSegment
+from app.modules.transcripts.timing import retime
 from app.modules.transcripts.transcribing import JOB_KIND
 
 
@@ -40,6 +41,16 @@ class TranscriptionNotFound(AppError):
 class TranscriptNotReady(AppError):
     status, code = 409, "transcript_not_ready"
     message = "This transcript is not ready yet."
+
+
+class SegmentNotFound(AppError):
+    status, code = 404, "segment_not_found"
+    message = "This paragraph no longer exists."
+
+
+class SegmentChanged(AppError):
+    status, code = 409, "segment_changed"
+    message = "This paragraph was changed somewhere else in the meantime."
 
 
 class TooManyDownloads(AppError):
@@ -91,6 +102,41 @@ def read(
     return transcription, repository.list_segments(db, transcription.id)
 
 
+def change_text(
+    db: Session, owner_id: UUID, file_id: UUID, segment_id: UUID, text: str, version: int
+) -> TranscriptSegment:
+    """Correct one paragraph. Safe to repeat if the answer got lost."""
+    segment = repository.lock_segment(db, owner_id, file_id, segment_id)
+    if segment is None:
+        raise SegmentNotFound
+    text = " ".join(text.replace("\x00", "").split())  # the database cannot store that one
+    if text != segment.current_text:
+        if version != segment.version:
+            raise SegmentChanged
+        if text == segment.text:
+            segment.edited_text = segment.edited_words = None
+        else:
+            segment.edited_text = text
+            segment.edited_words = retime(
+                segment.words, segment.start_seconds, segment.end_seconds, text
+            )
+        segment.version += 1
+        db.flush()
+        db.refresh(segment)
+    db.expunge(segment)
+    db.commit()
+    return segment
+
+
+def restore_original(db: Session, owner_id: UUID, file_id: UUID) -> None:
+    """Drop all corrections. Safe to repeat."""
+    transcription = repository.find_for_file(db, owner_id, file_id)
+    if transcription is None:
+        raise TranscriptionNotFound
+    repository.remove_edits(db, transcription.id)
+    db.commit()
+
+
 def create_document(
     db: Session,
     owner_id: UUID,
@@ -111,7 +157,11 @@ def create_document(
         title=file.title,
         recorded=describe_recording(file.uploaded_at, file.duration_seconds or 0),
         is_test=transcription.engine == "fake",
-        passages=[Passage(s.speaker, s.start_seconds, s.text) for s in segments],
+        passages=[
+            Passage(s.speaker, s.start_seconds, s.current_text)
+            for s in segments
+            if s.current_text  # the user can empty a paragraph to leave it out
+        ],
     )
     db.rollback()  # gives the database connection back: writing a long file takes seconds
     if not _writing.acquire(timeout=_WAIT_SECONDS):

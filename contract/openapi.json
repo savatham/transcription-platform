@@ -864,6 +864,116 @@
         }
       }
     },
+    "/api/v1/files/{file_id}/transcription/segments/{segment_id}": {
+      "put": {
+        "tags": [
+          "transcripts"
+        ],
+        "summary": "Correct the text of one paragraph. Safe to repeat",
+        "description": "Unchanged words keep their times. New words share the time between them.",
+        "operationId": "change_segment_api_v1_files__file_id__transcription_segments__segment_id__put",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "File Id"
+            }
+          },
+          {
+            "name": "segment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Segment Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SegmentChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SegmentResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Any error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/files/{file_id}/transcription/edits": {
+      "delete": {
+        "tags": [
+          "transcripts"
+        ],
+        "summary": "Bring back the original text. Safe to repeat",
+        "operationId": "restore_original_api_v1_files__file_id__transcription_edits_delete",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "File Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "description": "Any error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/files/{file_id}/transcription/document": {
       "get": {
         "tags": [
@@ -1304,8 +1414,44 @@
         ],
         "title": "ResendRequest"
       },
+      "SegmentChange": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Text",
+            "description": "Empty to leave it out"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version",
+            "description": "The version that was changed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "version"
+        ],
+        "title": "SegmentChange"
+      },
       "SegmentResponse": {
         "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version",
+            "description": "Send it along when saving a change"
+          },
+          "is_edited": {
+            "type": "boolean",
+            "title": "Is Edited",
+            "description": "Differs from what the engine heard"
+          },
           "speaker": {
             "type": "integer",
             "title": "Speaker",
@@ -1333,6 +1479,9 @@
         },
         "type": "object",
         "required": [
+          "id",
+          "version",
+          "is_edited",
           "speaker",
           "text",
           "start_seconds",

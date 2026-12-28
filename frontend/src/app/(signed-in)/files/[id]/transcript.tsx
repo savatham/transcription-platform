@@ -3,8 +3,7 @@ import type { components } from "@/lib/api/schema";
 import { startTranscription } from "../actions";
 import type { Progress } from "../status";
 import { TranscribeButton } from "../transcribe-button";
-import { DownloadTranscript } from "./download-transcript";
-import { SyncedText } from "./synced-text";
+import { TranscriptEditor } from "./transcript-editor";
 
 type Props = {
   id: string;
@@ -36,8 +35,7 @@ export function Transcript({ id, title, progress, transcription }: Props) {
       {progress === "transcribed" && segments.length === 0 && (
         <p>We found no speech in this recording.</p>
       )}
-      {segments.length > 0 && <DownloadTranscript id={id} />}
-      {segments.length > 0 && <SyncedText segments={segments} />}
+      {segments.length > 0 && <TranscriptEditor id={id} segments={segments} />}
     </section>
   );
 }
