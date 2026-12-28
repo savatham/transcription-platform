@@ -10,7 +10,7 @@
 | Production | _tbd_ | tagged release | real |
 
 ## Deploy
-_Commands or pipeline steps to deploy a tagged image. Order: apply migrations (`alembic upgrade head`, run in the new backend image), then roll out the new version._
+_Commands or pipeline steps to deploy a tagged image. Order: apply migrations (`alembic upgrade head`, run in the new backend image), then roll out the new version of the API and the worker._
 
 ## Roll back
 _How to redeploy the previous image tag, and how to reverse the latest migration if needed. Migrations must stay backward compatible for one release so a code rollback is safe._
@@ -21,6 +21,7 @@ _How to redeploy the previous image tag, and how to reverse the latest migration
 - _Dashboards, alerts, and error tracking: tbd_
 
 ## Incidents
+- Files stay on "Checking…": `SELECT kind, attempts, run_after FROM jobs;` shows waiting jobs. Rows with `run_after` in the past mean that no worker is running or that all are busy. Errors are in the worker's log, with the job ID.
 - Stuck or failing transcription jobs: _how to list them, retry, or cancel_
 - Vendor (Deepgram) outage or rate limiting: _what users see, how to pause submissions_
 - Suspected data exposure: _who to contact, how to revoke tokens, how to rotate secrets_

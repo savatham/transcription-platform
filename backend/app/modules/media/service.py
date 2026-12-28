@@ -1,6 +1,7 @@
 """Rules for uploading files: what is accepted, and when a file counts as uploaded."""
 
 import unicodedata
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -9,9 +10,13 @@ from sqlalchemy.orm import Session
 from app.core.config import FileType, Settings
 from app.core.errors import AppError
 from app.integrations.storage import Storage, UploadLink
+from app.modules.accounts.service import next_file_number
+from app.modules.jobs.service import enqueue
 from app.modules.media import repository
-from app.modules.media.formats import BYTES_NEEDED, CONTENT_TYPES, content_matches
-from app.modules.media.models import MediaFile
+from app.modules.media.formats import BYTES_NEEDED, CONTENT_TYPES, content_matches, find_type
+from app.modules.media.models import FileStatus, MediaFile
+from app.modules.media.preparation import JOB_KIND
+from app.modules.media.removal import schedule_removal
 
 _DIRECTION_CONTROLS = frozenset(
     "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
@@ -43,6 +48,10 @@ class UploadNotFinished(AppError):
     message = "The file has not arrived completely. Please upload it again."
 
 
+class InvalidTitle(AppError):
+    status, code, message = 422, "invalid_title", "Enter a name."
+
+
 class FileNotFound(AppError):
     status, code, message = 404, "file_not_found", "File not found."
 
@@ -52,7 +61,7 @@ def start_upload(
 ) -> tuple[UUID, UploadLink]:
     """Return the new file's ID and where the browser must send it."""
     name = _clean_filename(filename)
-    file_type = _find_type(name, settings.allowed_file_types)
+    file_type = find_type(name, settings.allowed_file_types)
     if file_type is None:
         raise UnsupportedType(settings.allowed_file_types)
     if size > settings.max_upload_bytes:
@@ -64,6 +73,7 @@ def start_upload(
         owner_id=owner_id,
         storage_key=f"originals/{owner_id}/{id}",
         original_filename=name,
+        title=name,
         content_type=CONTENT_TYPES[file_type],
         size_bytes=size,
     )
@@ -74,7 +84,7 @@ def start_upload(
 
 
 def finish_upload(db: Session, storage: Storage, owner_id: UUID, id: UUID) -> MediaFile:
-    """Check what arrived, and add it to the user's files. Safe to repeat."""
+    """Add what arrived to the user's files, and have the worker check it. Safe to repeat."""
     file = repository.find_file(db, owner_id, id)
     if file is None:
         raise FileNotFound
@@ -95,13 +105,74 @@ def finish_upload(db: Session, storage: Storage, owner_id: UUID, id: UUID) -> Me
     if file.uploaded_at is not None:  # a repeated request was faster
         return file
     # Not the current setting: the type was allowed when the upload started.
-    file_type = _find_type(name, list(CONTENT_TYPES))
+    file_type = find_type(name, list(CONTENT_TYPES))
     if file_type is None or not content_matches(file_type, start):
         # The row stays, because the link still works for a while: whatever arrives through it
         # must remain traceable for the clean-up of unfinished uploads (#24).
         storage.delete(key)
         raise ContentMismatch
     file.uploaded_at = datetime.now(UTC)
+    file.status = FileStatus.CHECKING
+    file.number = next_file_number(db, owner_id)
+    enqueue(db, JOB_KIND, file.id)
+    return _commit(db, file)
+
+
+@dataclass(frozen=True)
+class FileLinks:
+    """Links to the stored files. They work for anyone who has them, until they expire."""
+
+    sound_url: str | None
+    video_url: str | None
+    download_url: str | None
+
+
+def find_file(db: Session, owner_id: UUID, id: UUID) -> MediaFile:
+    file = repository.find_file(db, owner_id, id)
+    if file is None or file.status == FileStatus.UPLOADING:
+        raise FileNotFound
+    return file
+
+
+def create_links(db: Session, storage: Storage, owner_id: UUID, id: UUID) -> FileLinks:
+    """There is nothing to play or download until the file is ready."""
+    file = find_file(db, owner_id, id)
+    if file.status != FileStatus.READY or file.prepared_key is None:
+        return FileLinks(None, None, None)
+    is_video = file.content_type.startswith("video/")
+    return FileLinks(
+        sound_url=storage.create_download_link(file.prepared_key),
+        video_url=storage.create_download_link(file.storage_key) if is_video else None,
+        download_url=storage.create_download_link(file.storage_key, file.original_filename),
+    )
+
+
+def rename_file(db: Session, owner_id: UUID, id: UUID, title: str) -> MediaFile:
+    title = _clean_text(title)
+    if not title:
+        raise InvalidTitle
+    file = repository.lock_file(db, owner_id, id)
+    if file is None or file.status == FileStatus.UPLOADING:
+        raise FileNotFound
+    file.title = title
+    return _commit(db, file)
+
+
+def delete_file(db: Session, owner_id: UUID, id: UUID) -> None:
+    """Hide the file at once and have the worker delete what is stored. Also cancels an upload."""
+    file = repository.lock_file(db, owner_id, id)
+    if file is None:
+        raise FileNotFound
+    file.status = FileStatus.DELETED
+    schedule_removal(db, file)
+    db.commit()
+
+
+def _commit(db: Session, file: MediaFile) -> MediaFile:
+    """Return the file as we saved it, even if it is deleted right after."""
+    db.flush()
+    db.refresh(file)
+    db.expunge(file)
     db.commit()
     return file
 
@@ -111,8 +182,11 @@ def list_files(db: Session, owner_id: UUID, limit: int, offset: int) -> tuple[li
 
 
 def _clean_filename(filename: str) -> str:
-    """Drop folders, and characters that could break or disguise the name on screen."""
-    name = filename.replace("\\", "/").rsplit("/", 1)[-1]
+    return _clean_text(filename.replace("\\", "/").rsplit("/", 1)[-1])
+
+
+def _clean_text(name: str) -> str:
+    """Drop characters that could break or disguise a name on screen."""
     # Any kind of space, such as the narrow ones macOS puts in screen recordings.
     name = "".join(" " if unicodedata.category(c).startswith("Z") else c for c in name)
     return "".join(c for c in name if not _is_control(c)).strip()
@@ -122,11 +196,6 @@ def _is_control(character: str) -> bool:
     # The second group changes the direction of text, so "exe.mp3" could be shown as "3pm.exe".
     # Other invisible characters stay: several languages and emoji need them.
     return unicodedata.category(character) == "Cc" or character in _DIRECTION_CONTROLS
-
-
-def _find_type(filename: str, allowed: list[FileType]) -> FileType | None:
-    _, dot, extension = filename.rpartition(".")
-    return next((t for t in allowed if dot and t == extension.lower()), None)
 
 
 def _readable_size(size: int) -> str:

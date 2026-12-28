@@ -19,6 +19,11 @@ CONTENT_TYPES: dict[FileType, str] = {
 _MP4_BLOCKS = (b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip")
 
 
+def find_type(filename: str, allowed: list[FileType]) -> FileType | None:
+    _, dot, extension = filename.rpartition(".")
+    return next((t for t in allowed if dot and t == extension.lower()), None)
+
+
 def content_matches(file_type: FileType, start: bytes) -> bool:
     """Whether a file that starts with these bytes can be of this type. Not proof that it plays."""
     match file_type:

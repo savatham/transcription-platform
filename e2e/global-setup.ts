@@ -8,14 +8,22 @@ function compose(...command: string[]) {
   return execFileSync("docker", ["compose", ...command], options);
 }
 
-const startBackend = (files: string[] = []) =>
-  compose(...files, "up", "-d", "--wait", "--no-deps", "backend");
+const startServices = (files: string[] = []) =>
+  compose(...files, "up", "-d", "--wait", "--no-deps", "backend", "worker");
 
-/** Removes only what these tests made: accounts named e2e-...@example.com, and their files. */
-function removeTestData() {
-  const sql = "DELETE FROM users WHERE email LIKE 'e2e-%@example.com'";
-  const psql = `psql -q -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "${sql}"`;
-  compose("exec", "-T", "postgres", "sh", "-c", psql);
+/** The tests have a database and a bucket of their own, both called e2e. */
+function removeDatabase() {
+  compose("exec", "-T", "postgres", "sh", "-c", 'dropdb --if-exists --force -U "$POSTGRES_USER" e2e');
+}
+
+function createDatabase() {
+  removeDatabase(); // left over if the last run was interrupted
+  compose("exec", "-T", "postgres", "sh", "-c", 'createdb -U "$POSTGRES_USER" e2e');
+  const migrate = ["run", "--rm", "-T", "--no-deps", "backend-tools", "alembic", "upgrade", "head"];
+  compose(...TEST_SETTINGS, "--profile", "tools", ...migrate);
+}
+
+function removeBucket() {
   const weed = (command: string) =>
     compose("exec", "-T", "storage", "sh", "-c", `echo '${command}' | weed shell`);
   weed("s3.bucket.delete -name e2e");
@@ -25,9 +33,11 @@ function removeTestData() {
 
 /** Uses docker-compose.e2e.yml during the tests, and restores the normal settings afterwards. */
 export default function useTestSettings() {
-  startBackend(TEST_SETTINGS);
+  createDatabase();
+  startServices(TEST_SETTINGS);
   return () => {
-    startBackend();
-    removeTestData();
+    startServices();
+    removeDatabase();
+    removeBucket();
   };
 }

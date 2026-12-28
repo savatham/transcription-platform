@@ -1,0 +1,98 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { cache } from "react";
+
+import { getApiClient } from "@/lib/api/client";
+import { clockTime } from "@/lib/duration";
+import { readableSize } from "@/lib/file-size";
+import { requireUser } from "@/lib/session";
+
+import { deleteFileAndLeave, getPlayerLinks, isChecked, renameFile } from "../actions";
+import { AutoRefresh } from "../auto-refresh";
+import { DeleteButton } from "../delete-button";
+import { LocalTime } from "../local-time";
+import { Status } from "../status";
+import { Player } from "./player";
+import { RenameForm } from "./rename-form";
+
+const getFile = cache(async (id: string) => {
+  await requireUser();
+  const api = await getApiClient();
+  const params = { path: { file_id: id } };
+  const { data, response } = await api.GET("/api/v1/files/{file_id}", { params });
+  // 422: the address does not contain a file ID at all.
+  if (response.status === 404 || response.status === 422) notFound();
+  if (!data) throw new Error(`Could not load the file: status ${response.status}`);
+  return data;
+});
+
+export async function generateMetadata({ params }: PageProps<"/files/[id]">): Promise<Metadata> {
+  return { title: (await getFile((await params).id)).title };
+}
+
+export default async function FilePage({ params }: PageProps<"/files/[id]">) {
+  const file = await getFile((await params).id);
+
+  return (
+    <>
+      <p>
+        <Link href="/files">All files</Link>
+      </p>
+      <h1 className="address">{file.title}</h1>
+      {file.status === "checking" && <AutoRefresh hasChanged={isChecked.bind(null, file.id)} />}
+
+      {file.status === "ready" && <Recording id={file.id} title={file.title} />}
+      {file.status === "checking" && (
+        <p className="card">We are checking this file. You can play it here in a moment.</p>
+      )}
+      {file.problem && <p className="card error">{file.problem}</p>}
+
+      <section className="card stack" aria-label="Details">
+        <dl className="details">
+          <dt>File number</dt>
+          <dd>#{file.number}</dd>
+          <dt>Status</dt>
+          <dd>
+            <Status status={file.status} />
+          </dd>
+          {file.duration_seconds !== null && (
+            <>
+              <dt>Length</dt>
+              <dd>{clockTime(file.duration_seconds)}</dd>
+            </>
+          )}
+          <dt>Size</dt>
+          <dd>{readableSize(file.size_bytes)}</dd>
+          <dt>Uploaded</dt>
+          <dd>
+            <LocalTime iso={file.uploaded_at} />
+          </dd>
+          <dt>Original file</dt>
+          <dd className="address">{file.original_filename}</dd>
+        </dl>
+        <RenameForm title={file.title} action={renameFile.bind(null, file.id)} />
+        <div>
+          <DeleteButton title={file.title} action={deleteFileAndLeave.bind(null, file.id)} />
+        </div>
+      </section>
+    </>
+  );
+}
+
+async function Recording({ id, title }: { id: string; title: string }) {
+  const links = await getPlayerLinks(id);
+  if (!links) {
+    return <p className="card error">We can&apos;t load the recording right now.</p>;
+  }
+  return (
+    <section className="card stack" aria-label="Recording">
+      <Player title={title} initialLinks={links} getLinks={getPlayerLinks.bind(null, id)} />
+      <div>
+        <a className="button secondary" href={`/files/${id}/download`}>
+          Download recording
+        </a>
+      </div>
+    </section>
+  );
+}

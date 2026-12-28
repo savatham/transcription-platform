@@ -28,6 +28,17 @@ def add_user(db: Session, email: str, password_hash: str) -> User:
     return user
 
 
+def next_file_number(db: Session, user_id: UUID) -> int:
+    counted = (
+        update(User)
+        .where(User.id == user_id)
+        .values(last_file_number=User.last_file_number + 1)
+        .returning(User.last_file_number)
+        .execution_options(synchronize_session=False)
+    )
+    return db.scalars(counted).one()
+
+
 def add_session(db: Session, user_id: UUID, token_hash: bytes, expires_at: datetime) -> None:
     db.add(SignInSession(user_id=user_id, token_hash=token_hash, expires_at=expires_at))
 

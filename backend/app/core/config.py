@@ -51,6 +51,7 @@ class Settings(BaseSettings):
 
     # An S3 service accepts at most 5 GB in one piece.
     max_upload_bytes: int = Field(default=2 * 1024**3, ge=1, le=5 * 1024**3)
+    max_audio_duration_seconds: int = Field(default=2 * 60 * 60, ge=1, le=12 * 60 * 60)
     # Written as a list with commas: mp3,wav
     allowed_file_types: Annotated[list[FileType], NoDecode, Field(min_length=1)] = [
         "mp3",

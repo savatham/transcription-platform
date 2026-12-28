@@ -7,11 +7,10 @@ from sqlalchemy import Connection, create_engine
 from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
+from app.db import models  # noqa: F401
 from app.db.base import Base
-from app.modules.accounts import models as accounts_models  # noqa: F401
-from app.modules.media import models as media_models  # noqa: F401
 
-# Import every module's models here so autogenerate and `alembic check` can see their tables.
+# app.db.models makes every table known to autogenerate and `alembic check`.
 target_metadata = Base.metadata
 
 

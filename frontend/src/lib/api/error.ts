@@ -2,7 +2,7 @@ import type { components } from "./schema";
 
 type ApiError = components["schemas"]["ErrorResponse"];
 
-const UNREACHABLE = "We can't reach the service right now. Please try again in a moment.";
+export const UNREACHABLE = "We can't reach the service right now. Please try again in a moment.";
 
 /** Runs an API call and returns the message to show, or null if it worked. */
 export async function errorFrom(call: () => Promise<ApiError | undefined>): Promise<string | null> {

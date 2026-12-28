@@ -4,6 +4,7 @@ import hashlib
 import re
 import secrets
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 from sqlalchemy.orm import Session
 
@@ -92,6 +93,11 @@ def sign_out(db: Session, token: str) -> None:
 
 def find_signed_in_user(db: Session, token: str) -> User | None:
     return repository.find_user_by_session(db, _hash_token(token), datetime.now(UTC))
+
+
+def next_file_number(db: Session, user_id: UUID) -> int:
+    """The caller commits. Until then, other files of this user wait for their number."""
+    return repository.next_file_number(db, user_id)
 
 
 def _normalise(email: str) -> str:

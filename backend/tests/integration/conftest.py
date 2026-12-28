@@ -1,7 +1,9 @@
 """Gives integration tests a real PostgreSQL database, created empty and dropped afterwards."""
 
 from collections.abc import Callable, Iterator
+from contextlib import suppress
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from alembic import command
@@ -14,9 +16,14 @@ from sqlalchemy.pool import NullPool
 from app.core.config import Settings, get_settings
 from app.db.session import get_session
 from app.integrations.email import Email, get_email_sender
+from app.integrations.storage import S3Storage, get_storage
 from app.main import create_app
+from app.modules.accounts.models import User
+from app.modules.accounts.service import start_session
+from app.modules.media.formats import CONTENT_TYPES
 
 NewBrowser = Callable[..., TestClient]
+SignedIn = Callable[..., TestClient]
 
 
 def require_test_database(url: URL) -> str:
@@ -79,5 +86,35 @@ def new_browser(database: Engine, inbox: list[Email]) -> NewBrowser:
         app.dependency_overrides[get_email_sender] = lambda: inbox.append
         app.dependency_overrides[get_settings] = lambda: Settings().model_copy(update=settings)
         return TestClient(app)
+
+    return open_browser
+
+
+@pytest.fixture
+def storage() -> Iterator[S3Storage]:
+    storage = S3Storage(Settings().model_copy(update={"s3_bucket": "test"}))
+    with suppress(storage._client.exceptions.BucketAlreadyOwnedByYou):
+        storage._client.create_bucket(Bucket="test")
+    yield storage
+    for file in storage._client.list_objects_v2(Bucket="test").get("Contents", []):
+        storage.delete(file["Key"])
+
+
+@pytest.fixture
+def signed_in(new_browser: NewBrowser, database: Engine, storage: S3Storage) -> SignedIn:
+    """Each call returns a browser signed in as a new user."""
+
+    def open_browser(**settings: object) -> TestClient:
+        # Not from the environment, which a developer may have changed.
+        limits = {"max_upload_bytes": 2 * 1024**3, "allowed_file_types": list(CONTENT_TYPES)}
+        browser = new_browser(**{**limits, **settings})
+        browser.app.dependency_overrides[get_storage] = lambda: storage  # type: ignore[attr-defined]
+        with Session(database) as db:
+            user = User(email=f"{uuid4()}@example.com", password_hash="unused")  # noqa: S106
+            db.add(user)
+            db.flush()
+            browser.cookies.set("session", start_session(db, Settings(), user))
+            db.commit()
+        return browser
 
     return open_browser
