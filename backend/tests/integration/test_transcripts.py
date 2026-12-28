@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, select, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -18,7 +19,7 @@ from app.integrations.storage import S3Storage
 from app.modules.jobs.models import Job
 from app.modules.jobs.service import MAXIMUM_ATTEMPTS, Handler, StopWorker, run_next
 from app.modules.media.models import FileStatus, MediaFile
-from app.modules.transcripts import transcribing
+from app.modules.transcripts import repository, transcribing
 from app.modules.transcripts.models import Transcription, TranscriptSegment
 from app.workers.main import create_handlers
 from tests.integration.conftest import SignedIn
@@ -42,7 +43,7 @@ class ScriptedEngine:
         assert seconds == 12.5
         self.calls += 1
         self.meanwhile()
-        return AsrResult("en", [HELLO, REPLY])
+        return AsrResult("en", [HELLO, REPLY], audio_seconds=12.4)
 
 
 def fail_with(error: BaseException) -> Callable[[], object]:
@@ -132,6 +133,44 @@ def test_a_transcript_can_be_read_once_it_is_done(
     ]
     listed = browser.get("/api/v1/transcriptions", params={"file_id": [id, other]}).json()
     assert listed["items"] == [{"file_id": id, "status": "transcribed", "problem": None}]
+
+
+def test_the_seconds_that_the_engine_charged_for_are_kept(
+    browser: TestClient, add_file: Callable[[TestClient], str], database: Engine, storage: S3Storage
+) -> None:
+    browser.post(url(add_file(browser)))
+
+    work(database, storage, ScriptedEngine())
+
+    with Session(database) as db:
+        found = db.scalars(select(Transcription)).one()
+    assert (found.engine, found.language, found.audio_seconds) == ("test", "en", 12.4)
+
+
+def test_a_paid_result_survives_a_short_database_outage(
+    browser: TestClient,
+    add_file: Callable[[TestClient], str],
+    database: Engine,
+    storage: S3Storage,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    id = add_file(browser)
+    browser.post(url(id))
+    monkeypatch.setattr(transcribing, "SAVE_AGAIN_AFTER_SECONDS", (0, 0))
+    add_segments, failures = repository.add_segments, iter([True, True])
+
+    def fail_twice(db: Session, segments: list[TranscriptSegment]) -> None:
+        if next(failures, False):
+            raise OperationalError("", {}, Exception())
+        add_segments(db, segments)
+
+    monkeypatch.setattr(repository, "add_segments", fail_twice)
+    asr = ScriptedEngine()
+
+    assert work(database, storage, asr)
+
+    assert browser.get(url(id)).json()["status"] == "transcribed"
+    assert asr.calls == 1
 
 
 def test_starting_twice_at_once_makes_one_transcription(

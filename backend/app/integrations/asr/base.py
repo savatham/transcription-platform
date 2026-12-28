@@ -31,6 +31,7 @@ class Segment:
 class AsrResult:
     language: str
     segments: list[Segment]
+    audio_seconds: float  # what the engine charges for
 
 
 class AsrEngine(Protocol):

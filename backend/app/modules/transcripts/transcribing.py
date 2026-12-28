@@ -1,10 +1,12 @@
 """Runs in the worker: has a recording transcribed and stores the result."""
 
 import logging
+import time
 from pathlib import Path
 from uuid import UUID
 
 from sqlalchemy import Engine
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.scratch import scratch_folder
@@ -14,6 +16,9 @@ from app.modules.transcripts import repository
 from app.modules.transcripts.models import TimedWord, TranscriptionStatus, TranscriptSegment
 
 JOB_KIND = "transcribe"
+
+# The result is paid for, so a short database outage must not lose it.
+SAVE_AGAIN_AFTER_SECONDS = (1, 5, 15, 30)
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +44,14 @@ def transcribe(engine: Engine, storage: Storage, asr: AsrEngine, id: UUID) -> No
         except CannotTranscribe as problem:
             _fail(engine, id, str(problem))
             return
-    _save(engine, id, asr.name, seconds, result)
+    for wait in SAVE_AGAIN_AFTER_SECONDS:
+        try:
+            _save(engine, id, asr.name, result)
+            return
+        except OperationalError:
+            logger.warning("Could not save the transcript, will try again")
+            time.sleep(wait)
+    _save(engine, id, asr.name, result)
 
 
 def give_up(engine: Engine, id: UUID) -> None:
@@ -53,7 +65,7 @@ def remove(engine: Engine, file_id: UUID) -> None:
         db.commit()
 
 
-def _save(engine: Engine, id: UUID, engine_name: str, seconds: float, result: AsrResult) -> None:
+def _save(engine: Engine, id: UUID, engine_name: str, result: AsrResult) -> None:
     with Session(engine) as db:
         found = repository.lock_unfinished(db, id)
         if found is None:  # deleted meanwhile
@@ -61,7 +73,7 @@ def _save(engine: Engine, id: UUID, engine_name: str, seconds: float, result: As
         transcription, _ = found
         transcription.status = TranscriptionStatus.TRANSCRIBED
         transcription.engine, transcription.language = engine_name, result.language
-        transcription.audio_seconds = seconds
+        transcription.audio_seconds = result.audio_seconds
         segments = [
             TranscriptSegment(
                 transcription_id=id,

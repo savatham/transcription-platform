@@ -1,45 +1,23 @@
 # Deepgram integration
 
-Rules for AI work on this are in `.claude/skills/deepgram-asr/SKILL.md`. This page holds the reasoning.
+Rules for AI work on this are in `.claude/skills/deepgram-asr/SKILL.md`. This page holds the reasoning. The decisions are in [ADR 0005](decisions/0005-deepgram.md).
 
 ## Design: an adapter behind our own interface
 ```
 app/integrations/asr/
-  base.py               AsrProvider interface + our result model (segments, words, speakers, confidence)
-  fake.py               FakeAsrAdapter: deterministic, instant, used in tests and routine e2e
-  deepgram/             the only code allowed to import the Deepgram SDK
+  base.py       what the app expects of an engine, and our result model (segments, speakers, words)
+  fake.py       free, makes up the text; used in tests, browser tests and development
+  deepgram.py   the only code that knows Deepgram
+  factory.py    chooses one by ASR_PROVIDER
 ```
-Why: the vendor can change its SDK (it has, see below), its pricing, or be replaced or run alongside another engine for comparison. Only `deepgram/` changes. Everything else depends on our interface and our model.
+Why: the vendor can change its interface or its prices, or be replaced. Everything else depends on our own model.
 
-## SDK versions differ a lot — pin and check
-Observed while preparing this scaffold: the Deepgram Python SDK's calling style changed between major versions.
+## The request
+One `POST /v1/listen` with the prepared audio copy, sent by the worker, which waits for the answer. The options are in `deepgram.py`; model, language and address are settings. `mip_opt_out=true` must stay.
 
-| SDK generation | Pre-recorded call looks like |
-|---|---|
-| v3 / v4 | `deepgram.listen.rest.v("1").transcribe_url(source, PrerecordedOptions(...))` (older v3 releases: `listen.prerecorded.v("1")`) |
-| v5 and later | `client.listen.v1.media.transcribe_url(url=..., model="nova-3", ...)` |
-
-A listing mirrored from PyPI showed 7.x as the latest line at the time of research (2026). Rules:
-1. Pin an exact version in the lock file when the adapter is first written.
-2. Write calls for **that** version, using its docs (Context7 MCP or developers.deepgram.com), not memory.
-3. Upgrade deliberately in its own PR, with the live smoke test and the mapping tests.
-
-## Request defaults (set via config, not hard-coded)
-- Model: `nova-3` at the time of writing; read from `DEEPGRAM_MODEL`.
-- `smart_format=true` (readable punctuation and formatting), `utterances=true`, `diarize=true` when speaker labels matter, `language` set explicitly when known.
-- Auth header is `Authorization: Token <key>` (not `Bearer`).
-
-## Long recordings: asynchronous
-Use the vendor's callback option so Deepgram calls us when the result is ready, with polling or reconciliation as a safety net. The webhook endpoint:
-- verifies the request is genuine (shared secret or signature supported by the chosen mechanism; check current Deepgram docs),
-- is idempotent (duplicate deliveries are normal),
-- only updates job state and stores the result; heavy work goes to the worker.
-
-## Reliability
-- Timeouts on all calls.
-- The SDK may already retry transient errors (408, 429, 5xx) with backoff. Verify for the pinned version and do not stack a second blind retry layer on top.
-- Never retry validation errors (other 4xx).
-- Make submission idempotent per job.
+- Temporary problems (429, 408, 422, 5xx, a broken connection) are repeated by the job queue, not by the adapter.
+- A wrong key, no credit, an unusable file, more than 10 minutes of processing, and an answer of unknown shape are final, because repeating them costs money or cannot help. The user can still press Try again.
+- Check the current documentation for changes (Context7 or developers.deepgram.com), not memory.
 
 ## Cost and privacy
 - Meter audio seconds per job; enforce per-user and global limits before submitting.
@@ -50,6 +28,6 @@ Use the vendor's callback option so Deepgram calls us when the result is ready, 
 ## Testing
 | Test | Uses | Runs |
 |---|---|---|
-| Mapping (vendor JSON → our model) | recorded JSON fixtures from synthetic audio | every CI run |
-| Job flow, review, export | `FakeAsrAdapter` | every CI run |
+| Request, answer and failures | a local server that gives the documented answers | every CI run |
+| Job flow, review, export | `FakeAsrEngine` | every CI run |
 | Live contract smoke | real Deepgram, one tiny synthetic clip | manual or nightly, opt-in |

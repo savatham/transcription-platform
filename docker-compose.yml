@@ -54,7 +54,8 @@ services:
       storage:
         condition: service_healthy
 
-  # Checks and transcribes files in the background. For more at once: docker compose up -d --scale worker=2
+  # Checks and transcribes files in the background. Each worker does one thing at a time, so with
+  # two of them a long transcription does not hold up the next upload.
   worker:
     build:
       context: ./backend
@@ -66,6 +67,8 @@ services:
       <<: [*database-env, *storage-env]
       ENVIRONMENT: ${ENVIRONMENT:-local}
     restart: unless-stopped
+    deploy:
+      replicas: 2
     # A crafted file must not be able to use up the whole machine.
     mem_limit: 1g
     depends_on:
