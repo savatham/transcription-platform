@@ -1,5 +1,6 @@
 """Gives integration tests a real PostgreSQL database, created empty and dropped afterwards."""
 
+import os
 from collections.abc import Callable, Iterator
 from contextlib import suppress
 from pathlib import Path
@@ -21,6 +22,9 @@ from app.main import create_app
 from app.modules.accounts.models import User
 from app.modules.accounts.service import start_session
 from app.modules.media.formats import CONTENT_TYPES
+
+# Test runs at the same time need a database and a bucket each: set POSTGRES_DB and this.
+TEST_BUCKET = os.environ.get("TEST_BUCKET", "test")
 
 NewBrowser = Callable[..., TestClient]
 SignedIn = Callable[..., TestClient]
@@ -92,11 +96,11 @@ def new_browser(database: Engine, inbox: list[Email]) -> NewBrowser:
 
 @pytest.fixture
 def storage() -> Iterator[S3Storage]:
-    storage = S3Storage(Settings().model_copy(update={"s3_bucket": "test"}))
+    storage = S3Storage(Settings().model_copy(update={"s3_bucket": TEST_BUCKET}))
     with suppress(storage._client.exceptions.BucketAlreadyOwnedByYou):
-        storage._client.create_bucket(Bucket="test")
+        storage._client.create_bucket(Bucket=TEST_BUCKET)
     yield storage
-    for file in storage._client.list_objects_v2(Bucket="test").get("Contents", []):
+    for file in storage._client.list_objects_v2(Bucket=TEST_BUCKET).get("Contents", []):
         storage.delete(file["Key"])
 
 

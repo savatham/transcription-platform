@@ -1,0 +1,291 @@
+"""The real database, queue and storage, with a stand-in for the speech-to-text engine."""
+
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
+from functools import partial
+from pathlib import Path
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, func, select, update
+from sqlalchemy.orm import Session
+
+from app.core.config import Settings
+from app.integrations.asr.base import AsrResult, CannotTranscribe, Segment, Word
+from app.integrations.storage import S3Storage
+from app.modules.jobs.models import Job
+from app.modules.jobs.service import MAXIMUM_ATTEMPTS, Handler, StopWorker, run_next
+from app.modules.media.models import FileStatus, MediaFile
+from app.modules.transcripts import transcribing
+from app.modules.transcripts.models import Transcription, TranscriptSegment
+from app.workers.main import create_handlers
+from tests.integration.conftest import SignedIn
+from tests.integration.uploads import start
+
+HELLO = Segment(1, "Hello there.", 0.5, 1.5, [Word("Hello", 0.5, 1.0), Word("there.", 1.0, 1.5)])
+REPLY = Segment(2, "Hi!", 2.0, 2.4, [Word("Hi!", 2.0, 2.4)])
+
+
+class ScriptedEngine:
+    """Answers with two sentences, after doing whatever the test wants to happen meanwhile."""
+
+    name = "test"
+
+    def __init__(self, meanwhile: Callable[[], object] = lambda: None) -> None:
+        self.meanwhile = meanwhile
+        self.calls = 0
+
+    def transcribe(self, audio: Path, seconds: float) -> AsrResult:
+        assert audio.read_bytes() == b"sound"
+        assert seconds == 12.5
+        self.calls += 1
+        self.meanwhile()
+        return AsrResult("en", [HELLO, REPLY])
+
+
+def fail_with(error: BaseException) -> Callable[[], object]:
+    def fail() -> None:
+        raise error
+
+    return fail
+
+
+@pytest.fixture
+def browser(signed_in: SignedIn) -> Iterator[TestClient]:
+    with signed_in() as browser:
+        yield browser
+
+
+@pytest.fixture
+def add_file(database: Engine, storage: S3Storage, tmp_path: Path) -> Callable[[TestClient], str]:
+    """Add a file that has passed its checks."""
+
+    def add(browser: TestClient) -> str:
+        id = str(start(browser).json()["id"])
+        sound = tmp_path / "sound"
+        sound.write_bytes(b"sound")
+        storage.upload(sound, f"prepared/{id}", "audio/mp4")
+        with Session(database) as db:
+            file = db.get_one(MediaFile, UUID(id))
+            file.status, file.uploaded_at = FileStatus.READY, datetime.now(UTC)
+            file.number = db.scalars(select(func.count()).select_from(MediaFile)).one()
+            file.prepared_key, file.duration_seconds = f"prepared/{id}", 12.5
+            db.commit()
+        return id
+
+    return add
+
+
+def work(database: Engine, storage: S3Storage, asr: ScriptedEngine) -> bool:
+    handler = Handler(
+        run=partial(transcribing.transcribe, database, storage, asr),
+        give_up=partial(transcribing.give_up, database),
+    )
+    return run_next(database, {transcribing.JOB_KIND: handler})
+
+
+def url(id: str) -> str:
+    return f"/api/v1/files/{id}/transcription"
+
+
+def count(database: Engine, table: type) -> int:
+    with Session(database) as db:
+        return db.scalars(select(func.count()).select_from(table)).one()
+
+
+def test_a_transcript_can_be_read_once_it_is_done(
+    browser: TestClient, add_file: Callable[[TestClient], str], database: Engine, storage: S3Storage
+) -> None:
+    id, other = add_file(browser), add_file(browser)
+    assert browser.get(url(id)).json()["error"]["code"] == "transcription_not_found"
+
+    started = browser.post(url(id))
+
+    assert started.status_code == 202
+    assert started.json() == {"file_id": id, "status": "queued", "problem": None}
+    seen: list[object] = []
+    asr = ScriptedEngine(meanwhile=lambda: seen.append(browser.get(url(id)).json()["status"]))
+    assert work(database, storage, asr)
+    assert seen == ["processing"]
+    done = browser.get(url(id)).json()
+    assert (done["status"], done["is_test"]) == ("transcribed", False)
+    assert done["segments"] == [
+        {"speaker": 1, "text": "Hello there.", "start_seconds": 0.5, "end_seconds": 1.5},
+        {"speaker": 2, "text": "Hi!", "start_seconds": 2.0, "end_seconds": 2.4},
+    ]
+    listed = browser.get("/api/v1/transcriptions", params={"file_id": [id, other]}).json()
+    assert listed["items"] == [{"file_id": id, "status": "transcribed", "problem": None}]
+    with Session(database) as db:
+        words = db.scalars(
+            select(TranscriptSegment.words).order_by(TranscriptSegment.position)
+        ).all()
+    assert words[0] == [
+        {"text": "Hello", "start": 0.5, "end": 1.0},
+        {"text": "there.", "start": 1.0, "end": 1.5},
+    ]
+
+
+def test_starting_twice_at_once_makes_one_transcription(
+    browser: TestClient, add_file: Callable[[TestClient], str], database: Engine, storage: S3Storage
+) -> None:
+    id = add_file(browser)
+
+    with ThreadPoolExecutor() as pool:
+        answers = list(pool.map(lambda _: browser.post(url(id)), range(8)))
+
+    assert [answer.status_code for answer in answers] == [202] * 8
+    asr = ScriptedEngine()
+    while work(database, storage, asr):
+        pass
+    assert browser.post(url(id)).json()["status"] == "transcribed"  # still the same one
+    assert not work(database, storage, asr)
+    assert asr.calls == 1
+
+
+def test_a_permanent_failure_is_shown_at_once_and_can_be_tried_again(
+    browser: TestClient, add_file: Callable[[TestClient], str], database: Engine, storage: S3Storage
+) -> None:
+    id = add_file(browser)
+    browser.post(url(id))
+    assert work(database, storage, ScriptedEngine(fail_with(CannotTranscribe("Too noisy."))))
+    failed = browser.get(url(id)).json()
+    assert (failed["status"], failed["problem"]) == ("failed", "Too noisy.")
+    assert count(database, Job) == 0
+
+    assert browser.post(url(id)).json() == {"file_id": id, "status": "queued", "problem": None}
+
+    assert work(database, storage, ScriptedEngine())
+    assert browser.get(url(id)).json()["status"] == "transcribed"
+
+
+def test_a_temporary_failure_is_repeated_before_the_user_is_told(
+    browser: TestClient, add_file: Callable[[TestClient], str], database: Engine, storage: S3Storage
+) -> None:
+    id = add_file(browser)
+    browser.post(url(id))
+    asr = ScriptedEngine(fail_with(RuntimeError("secret detail")))
+    for _ in range(MAXIMUM_ATTEMPTS):
+        assert browser.get(url(id)).json()["status"] in ("queued", "processing")
+        with Session(database) as db:
+            db.execute(update(Job).values(run_after=datetime.now(UTC)))
+            db.commit()
+        assert work(database, storage, asr)
+
+    assert asr.calls == MAXIMUM_ATTEMPTS
+    assert browser.get(url(id)).json()["status"] == "failed"
+    assert "secret" not in browser.get(url(id)).text
+
+
+def test_trying_again_while_the_last_job_is_ending_is_not_lost(
+    browser: TestClient, add_file: Callable[[TestClient], str], database: Engine
+) -> None:
+    """The worker is about to delete the old job. A new one must not be mistaken for it."""
+    id = add_file(browser)
+    browser.post(url(id))
+    with Session(database) as db:
+        transcription = db.scalars(select(Transcription)).one()
+    transcribing.give_up(database, transcription.id)
+
+    answer = browser.post(url(id))
+
+    assert (answer.status_code, answer.json()["error"]["code"]) == (
+        409,
+        "transcription_still_ending",
+    )
+    assert browser.get(url(id)).json()["status"] == "failed"
+
+
+def test_a_stopped_worker_leaves_the_work_to_the_next_one(
+    browser: TestClient, add_file: Callable[[TestClient], str], database: Engine, storage: S3Storage
+) -> None:
+    id = add_file(browser)
+    browser.post(url(id))
+    with pytest.raises(StopWorker):
+        work(database, storage, ScriptedEngine(fail_with(StopWorker())))
+    assert browser.get(url(id)).json()["status"] == "processing"
+
+    assert work(database, storage, ScriptedEngine())
+
+    assert browser.get(url(id)).json()["status"] == "transcribed"
+    assert count(database, TranscriptSegment) == 2
+
+
+def test_a_repeated_job_does_not_transcribe_again(
+    browser: TestClient, add_file: Callable[[TestClient], str], database: Engine, storage: S3Storage
+) -> None:
+    """As when the worker dies between saving the result and deleting the job."""
+    id = add_file(browser)
+    browser.post(url(id))
+    asr = ScriptedEngine()
+    with Session(database) as db:
+        transcription_id = db.scalars(select(Transcription.id)).one()
+
+    transcribing.transcribe(database, storage, asr, transcription_id)
+    transcribing.transcribe(database, storage, asr, transcription_id)
+
+    assert asr.calls == 1
+    assert count(database, TranscriptSegment) == 2
+
+
+@pytest.mark.parametrize("when", ["during", "after"])
+def test_deleting_the_file_deletes_the_text(
+    browser: TestClient,
+    add_file: Callable[[TestClient], str],
+    database: Engine,
+    storage: S3Storage,
+    when: str,
+) -> None:
+    id = add_file(browser)
+    browser.post(url(id))
+
+    def delete() -> None:
+        assert browser.delete(f"/api/v1/files/{id}").status_code == 204
+
+    assert work(database, storage, ScriptedEngine(delete if when == "during" else lambda: None))
+    if when == "after":
+        delete()
+
+    assert browser.get(url(id)).status_code == 404
+    assert browser.post(url(id)).status_code == 404
+    listed = browser.get("/api/v1/transcriptions", params={"file_id": [id]}).json()
+    assert listed["items"] == []
+    assert count(database, TranscriptSegment) == (0 if when == "during" else 2)
+    while run_next(database, create_handlers(database, storage, ScriptedEngine(), Settings())):
+        pass
+    assert (count(database, Transcription), count(database, TranscriptSegment)) == (0, 0)
+
+
+def test_another_users_transcript_does_not_exist(
+    signed_in: SignedIn,
+    add_file: Callable[[TestClient], str],
+    database: Engine,
+    storage: S3Storage,
+) -> None:
+    owner, stranger = signed_in(), signed_in()
+    id = add_file(owner)
+    owner.post(url(id))
+    work(database, storage, ScriptedEngine())
+
+    for method in ("GET", "POST"):
+        theirs = stranger.request(method, url(id))
+        unknown = stranger.request(method, url(str(uuid4())))
+        assert theirs.status_code == unknown.status_code == 404
+        assert theirs.json()["error"]["code"] == unknown.json()["error"]["code"]
+    listed = stranger.get("/api/v1/transcriptions", params={"file_id": [id]}).json()
+    assert listed["items"] == []
+
+
+def test_only_checked_files_can_be_transcribed(
+    browser: TestClient, add_file: Callable[[TestClient], str], database: Engine
+) -> None:
+    id = add_file(browser)
+    with Session(database) as db:
+        db.execute(update(MediaFile).values(status=FileStatus.CHECKING))
+        db.commit()
+
+    answer = browser.post(url(id))
+
+    assert (answer.status_code, answer.json()["error"]["code"]) == (409, "file_not_ready")
+    assert count(database, Job) == 0

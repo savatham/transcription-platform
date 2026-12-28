@@ -8,13 +8,15 @@ import { clockTime } from "@/lib/duration";
 import { readableSize } from "@/lib/file-size";
 import { requireUser } from "@/lib/session";
 
-import { deleteFileAndLeave, getPlayerLinks, isChecked, renameFile } from "../actions";
+import { deleteFileAndLeave, getPlayerLinks, hasFileChanged, renameFile } from "../actions";
 import { AutoRefresh } from "../auto-refresh";
 import { DeleteButton } from "../delete-button";
+import { loadTranscription } from "../load";
 import { LocalTime } from "../local-time";
-import { Status } from "../status";
+import { isMoving, progressOf, Status } from "../status";
 import { Player } from "./player";
 import { RenameForm } from "./rename-form";
+import { Transcript } from "./transcript";
 
 const getFile = cache(async (id: string) => {
   await requireUser();
@@ -33,6 +35,8 @@ export async function generateMetadata({ params }: PageProps<"/files/[id]">): Pr
 
 export default async function FilePage({ params }: PageProps<"/files/[id]">) {
   const file = await getFile((await params).id);
+  const transcription = file.status === "ready" ? await loadTranscription(file.id) : null;
+  const progress = progressOf(file, transcription);
 
   return (
     <>
@@ -40,9 +44,19 @@ export default async function FilePage({ params }: PageProps<"/files/[id]">) {
         <Link href="/files">All files</Link>
       </p>
       <h1 className="address">{file.title}</h1>
-      {file.status === "checking" && <AutoRefresh hasChanged={isChecked.bind(null, file.id)} />}
+      {isMoving(progress) && (
+        <AutoRefresh hasChanged={hasFileChanged.bind(null, file.id, progress)} />
+      )}
 
       {file.status === "ready" && <Recording id={file.id} title={file.title} />}
+      {file.status === "ready" && (
+        <Transcript
+          id={file.id}
+          title={file.title}
+          progress={progress}
+          transcription={transcription}
+        />
+      )}
       {file.status === "checking" && (
         <p className="card">We are checking this file. You can play it here in a moment.</p>
       )}
@@ -54,7 +68,7 @@ export default async function FilePage({ params }: PageProps<"/files/[id]">) {
           <dd>#{file.number}</dd>
           <dt>Status</dt>
           <dd>
-            <Status status={file.status} />
+            <Status progress={progress} />
           </dd>
           {file.duration_seconds !== null && (
             <>

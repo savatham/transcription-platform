@@ -22,7 +22,7 @@ from app.modules.jobs.models import Job
 from app.modules.jobs.service import Handler, run_next
 from app.modules.media import preparation, removal
 from app.modules.media.models import MediaFile
-from tests.integration.conftest import SignedIn
+from tests.integration.conftest import TEST_BUCKET, SignedIn
 from tests.integration.uploads import finish, send, start
 
 TONE = ("-f", "lavfi", "-i", "sine=frequency=440:duration=3")
@@ -165,7 +165,7 @@ def test_a_check_is_completed_once_after_the_worker_was_stopped(
     environment = {
         **os.environ,
         "POSTGRES_DB": str(database.url.database),
-        "S3_BUCKET": "test",
+        "S3_BUCKET": TEST_BUCKET,
         "TMPDIR": str(tmp_path),
     }
 
@@ -187,7 +187,7 @@ def test_a_check_is_completed_once_after_the_worker_was_stopped(
             return len(db.scalars(select(Job)).all())
 
     first = worker()
-    wait_until(lambda: any(tmp_path.glob("prepare-media-*/prepared")))
+    wait_until(lambda: any(tmp_path.glob("worker-files-*/prepared")))
     first.send_signal(signal_number)
     first.wait(timeout=10)
     assert status() == "checking"
@@ -200,7 +200,7 @@ def test_a_check_is_completed_once_after_the_worker_was_stopped(
         second.send_signal(signal.SIGTERM)
         assert second.wait(timeout=10) == 0
     assert status() == "ready"
-    assert list(tmp_path.glob("prepare-media-*")) == []
+    assert list(tmp_path.glob("worker-files-*")) == []
 
 
 def test_a_ready_file_can_be_played_and_downloaded(
@@ -270,7 +270,7 @@ def test_deleting_during_the_check_leaves_nothing_behind(
     monkeypatch.setattr(storage, "upload", delete_first)
     preparation.prepare(database, storage, Settings(), file_id)
 
-    assert "Contents" not in storage._client.list_objects_v2(Bucket="test")
+    assert "Contents" not in storage._client.list_objects_v2(Bucket=TEST_BUCKET)
 
 
 def test_a_large_copy_is_stored_in_one_piece(storage: S3Storage, tmp_path: Path) -> None:
@@ -279,6 +279,6 @@ def test_a_large_copy_is_stored_in_one_piece(storage: S3Storage, tmp_path: Path)
 
     storage.upload(source, "prepared/large", "audio/mp4")
 
-    found = storage._client.head_object(Bucket="test", Key="prepared/large")
+    found = storage._client.head_object(Bucket=TEST_BUCKET, Key="prepared/large")
     assert found["ContentLength"] == 9 * 1024**2
     assert "-" not in found["ETag"]  # "-2" would mean two parts

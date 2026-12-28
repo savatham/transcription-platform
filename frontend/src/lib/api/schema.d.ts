@@ -265,6 +265,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/files/{file_id}/transcription": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The status of a transcription, and its text */
+        get: operations["get_transcription_api_v1_files__file_id__transcription_get"];
+        put?: never;
+        /** Transcribe a file, or try again after a failure. Safe to repeat */
+        post: operations["start_transcription_api_v1_files__file_id__transcription_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/transcriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The status of several files' transcriptions, without the text */
+        get: operations["list_transcriptions_api_v1_transcriptions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -394,6 +429,20 @@ export interface components {
              */
             verification_id: string;
         };
+        /** SegmentResponse */
+        SegmentResponse: {
+            /**
+             * Speaker
+             * @description 1, 2, 3 in the order they first speak
+             */
+            speaker: number;
+            /** Text */
+            text: string;
+            /** Start Seconds */
+            start_seconds: number;
+            /** End Seconds */
+            end_seconds: number;
+        };
         /** SignUpConfirmation */
         SignUpConfirmation: {
             /**
@@ -403,6 +452,57 @@ export interface components {
             verification_id: string;
             /** Code */
             code: string;
+        };
+        /** TranscriptionResponse */
+        TranscriptionResponse: {
+            /**
+             * File Id
+             * Format: uuid
+             */
+            file_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "processing" | "transcribed" | "failed";
+            /**
+             * Problem
+             * @description Why it failed, for the user
+             */
+            problem: string | null;
+            /**
+             * Is Test
+             * @description Made up by the test engine
+             */
+            is_test: boolean;
+            /**
+             * Segments
+             * @description Empty until transcribed
+             */
+            segments: components["schemas"]["SegmentResponse"][];
+        };
+        /** TranscriptionStatusList */
+        TranscriptionStatusList: {
+            /** Items */
+            items: components["schemas"]["TranscriptionStatusResponse"][];
+        };
+        /** TranscriptionStatusResponse */
+        TranscriptionStatusResponse: {
+            /**
+             * File Id
+             * Format: uuid
+             */
+            file_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "processing" | "transcribed" | "failed";
+            /**
+             * Problem
+             * @description Why it failed, for the user
+             */
+            problem: string | null;
         };
         /** UploadRequest */
         UploadRequest: {
@@ -1026,6 +1126,99 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FileLinksResponse"];
+                };
+            };
+            /** @description Any error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_transcription_api_v1_files__file_id__transcription_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranscriptionResponse"];
+                };
+            };
+            /** @description Any error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    start_transcription_api_v1_files__file_id__transcription_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranscriptionStatusResponse"];
+                };
+            };
+            /** @description Any error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_transcriptions_api_v1_transcriptions_get: {
+        parameters: {
+            query: {
+                file_id: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranscriptionStatusList"];
                 };
             };
             /** @description Any error */

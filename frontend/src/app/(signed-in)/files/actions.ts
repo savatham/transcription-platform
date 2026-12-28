@@ -7,7 +7,8 @@ import { getApiClient } from "@/lib/api/client";
 import { errorFrom } from "@/lib/api/error";
 import type { components } from "@/lib/api/schema";
 
-import { countChecking } from "./status";
+import { loadFiles, loadTranscription, type PageQuery, snapshot } from "./load";
+import { progressOf } from "./status";
 
 type Upload = components["schemas"]["UploadResponse"];
 
@@ -56,6 +57,17 @@ export async function deleteFile(id: string): Promise<string | null> {
   return error;
 }
 
+/** Also tries again after a failure. Returns the message to show if it could not start. */
+export async function startTranscription(id: string): Promise<string | null> {
+  const error = await errorFrom(async () => {
+    const api = await getApiClient();
+    const params = { path: { file_id: id } };
+    return (await api.POST("/api/v1/files/{file_id}/transcription", { params })).error;
+  });
+  if (!error) revalidatePath("/files", "layout");
+  return error;
+}
+
 export async function deleteFileAndLeave(id: string): Promise<string | null> {
   const error = await deleteFile(id);
   if (error) return error;
@@ -82,21 +94,18 @@ export async function renameFile(
   return { title, error: "", saved: true };
 }
 
-/** Whether a file on this page of the list has been checked meanwhile. False if we cannot tell. */
-export async function hasListChanged(
-  query: { limit: number; offset: number },
-  checking: number,
-): Promise<boolean> {
-  const api = await getApiClient();
-  const { data } = await api.GET("/api/v1/files", { params: { query } });
-  return data !== undefined && countChecking(data.items) !== checking;
+/** Whether any file on this page of the list has got further. False if we cannot tell. */
+export async function hasListChanged(query: PageQuery, seen: string): Promise<boolean> {
+  const files = await loadFiles(query);
+  return files !== null && snapshot(files.items) !== seen;
 }
 
-export async function isChecked(id: string): Promise<boolean> {
+export async function hasFileChanged(id: string, seen: string): Promise<boolean> {
   const api = await getApiClient();
   const params = { path: { file_id: id } };
-  const { data } = await api.GET("/api/v1/files/{file_id}", { params });
-  return data !== undefined && data.status !== "checking";
+  const { data, response } = await api.GET("/api/v1/files/{file_id}", { params });
+  if (!data) return response.status === 404; // deleted in another tab
+  return progressOf(data, await loadTranscription(id)) !== seen;
 }
 
 /** New links for the player, because links expire. Null if there are none. */

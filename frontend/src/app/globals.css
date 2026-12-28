@@ -276,15 +276,19 @@ progress {
   border-radius: 1rem;
 }
 
-.status.checking {
+.status.checking,
+.status.queued,
+.status.processing {
   color: var(--muted);
 }
 
-.status.ready {
+.status.ready,
+.status.transcribed {
   color: var(--accent);
 }
 
-.status.refused {
+.status.refused,
+.status.failed {
   color: var(--error);
 }
 
@@ -337,6 +341,47 @@ dialog::backdrop {
 
 .details dd {
   margin: 0;
+}
+
+.row-actions > * {
+  margin: 0 0 0.5rem;
+}
+
+/* Only takes the focus when its button goes away. */
+.transcribe:focus {
+  outline: none;
+}
+
+.transcribe:empty {
+  margin: 0;
+}
+
+.transcribe .error {
+  max-width: 16rem;
+  white-space: normal;
+}
+
+.transcript {
+  display: grid;
+  gap: 1rem;
+  padding: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  list-style: none;
+}
+
+.transcript p {
+  margin: 0;
+}
+
+.transcript .speaker {
+  font-weight: 600;
+}
+
+.transcript .speaker span {
+  margin-left: 0.5rem;
+  font-weight: 400;
+  color: var(--muted);
 }
 
 .input-with-button {

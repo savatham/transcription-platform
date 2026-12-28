@@ -54,7 +54,7 @@ services:
       storage:
         condition: service_healthy
 
-  # Checks uploaded files in the background. For more at once: docker compose up -d --scale worker=2
+  # Checks and transcribes files in the background. For more at once: docker compose up -d --scale worker=2
   worker:
     build:
       context: ./backend

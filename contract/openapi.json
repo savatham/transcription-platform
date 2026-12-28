@@ -769,6 +769,153 @@
           }
         }
       }
+    },
+    "/api/v1/files/{file_id}/transcription": {
+      "post": {
+        "tags": [
+          "transcripts"
+        ],
+        "summary": "Transcribe a file, or try again after a failure. Safe to repeat",
+        "operationId": "start_transcription_api_v1_files__file_id__transcription_post",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "File Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptionStatusResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Any error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "transcripts"
+        ],
+        "summary": "The status of a transcription, and its text",
+        "operationId": "get_transcription_api_v1_files__file_id__transcription_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "File Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptionResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Any error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/transcriptions": {
+      "get": {
+        "tags": [
+          "transcripts"
+        ],
+        "summary": "The status of several files' transcriptions, without the text",
+        "operationId": "list_transcriptions_api_v1_transcriptions_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "minItems": 1,
+              "maxItems": 100,
+              "title": "File Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptionStatusList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Any error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1058,6 +1205,35 @@
         ],
         "title": "ResendRequest"
       },
+      "SegmentResponse": {
+        "properties": {
+          "speaker": {
+            "type": "integer",
+            "title": "Speaker",
+            "description": "1, 2, 3 in the order they first speak"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "start_seconds": {
+            "type": "number",
+            "title": "Start Seconds"
+          },
+          "end_seconds": {
+            "type": "number",
+            "title": "End Seconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "speaker",
+          "text",
+          "start_seconds",
+          "end_seconds"
+        ],
+        "title": "SegmentResponse"
+      },
       "SignUpConfirmation": {
         "properties": {
           "verification_id": {
@@ -1077,6 +1253,113 @@
           "code"
         ],
         "title": "SignUpConfirmation"
+      },
+      "TranscriptionResponse": {
+        "properties": {
+          "file_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "File Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "processing",
+              "transcribed",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem",
+            "description": "Why it failed, for the user"
+          },
+          "is_test": {
+            "type": "boolean",
+            "title": "Is Test",
+            "description": "Made up by the test engine"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/SegmentResponse"
+            },
+            "type": "array",
+            "title": "Segments",
+            "description": "Empty until transcribed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file_id",
+          "status",
+          "problem",
+          "is_test",
+          "segments"
+        ],
+        "title": "TranscriptionResponse"
+      },
+      "TranscriptionStatusList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TranscriptionStatusResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "TranscriptionStatusList"
+      },
+      "TranscriptionStatusResponse": {
+        "properties": {
+          "file_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "File Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "processing",
+              "transcribed",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem",
+            "description": "Why it failed, for the user"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file_id",
+          "status",
+          "problem"
+        ],
+        "title": "TranscriptionStatusResponse"
       },
       "UploadRequest": {
         "properties": {

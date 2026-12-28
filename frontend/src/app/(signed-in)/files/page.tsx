@@ -2,17 +2,18 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { getApiClient } from "@/lib/api/client";
-import type { components } from "@/lib/api/schema";
 import { clockTime } from "@/lib/duration";
 import { readableSize } from "@/lib/file-size";
 import { requireUser } from "@/lib/session";
 
-import { deleteFile, hasListChanged } from "./actions";
+import { deleteFile, hasListChanged, startTranscription } from "./actions";
 import { AutoRefresh } from "./auto-refresh";
 import { DeleteButton } from "./delete-button";
 import { DeletionNotice } from "./deletion-notice";
+import { loadFiles, snapshot } from "./load";
 import { LocalTime } from "./local-time";
-import { countChecking, Status } from "./status";
+import { isMoving, Status } from "./status";
+import { TranscribeButton } from "./transcribe-button";
 import { Uploader } from "./uploader";
 
 export const metadata: Metadata = { title: "Your files" };
@@ -28,20 +29,22 @@ export default async function FilesPage({ searchParams }: PageProps<"/files">) {
   const query = { limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE };
   const [rules, files] = await Promise.all([
     api.GET("/api/v1/files/upload-rules"),
-    api.GET("/api/v1/files", { params: { query } }),
+    loadFiles(query),
   ]);
-  if (!rules.data || !files.data) throw new Error("Could not load the files");
-  const checking = countChecking(files.data.items);
-  const hasOlder = page * PAGE_SIZE < files.data.total;
+  if (!rules.data || !files) throw new Error("Could not load the files");
+  const moving = files.items.some((file) => isMoving(file.progress));
+  const hasOlder = page * PAGE_SIZE < files.total;
 
   return (
     <>
       <h1>Your files</h1>
       <Uploader rules={rules.data} />
-      {checking > 0 && <AutoRefresh hasChanged={hasListChanged.bind(null, query, checking)} />}
+      {moving && (
+        <AutoRefresh hasChanged={hasListChanged.bind(null, query, snapshot(files.items))} />
+      )}
       <DeletionNotice>
-        {files.data.items.length > 0 ? (
-          <FileTable files={files.data.items} />
+        {files.items.length > 0 ? (
+          <FileTable files={files.items} />
         ) : (
           <div className="card empty">
             <p>{page > 1 ? "There are no files on this page." : "You have no files yet."}</p>
@@ -58,7 +61,9 @@ export default async function FilesPage({ searchParams }: PageProps<"/files">) {
   );
 }
 
-function FileTable({ files }: { files: components["schemas"]["FileResponse"][] }) {
+type ListedFile = NonNullable<Awaited<ReturnType<typeof loadFiles>>>["items"][number];
+
+function FileTable({ files }: { files: ListedFile[] }) {
   return (
     <div className="card">
       <table className="files">
@@ -84,14 +89,19 @@ function FileTable({ files }: { files: components["schemas"]["FileResponse"][] }
                 {file.problem && <p className="error">{file.problem}</p>}
               </td>
               <td>
-                <Status status={file.status} />
+                <Status progress={file.progress} />
               </td>
               <td>{file.duration_seconds === null ? "–" : clockTime(file.duration_seconds)}</td>
               <td>{readableSize(file.size_bytes)}</td>
               <td>
                 <LocalTime iso={file.uploaded_at} />
               </td>
-              <td>
+              <td className="row-actions">
+                <TranscribeButton
+                  title={file.title}
+                  progress={file.progress}
+                  action={startTranscription.bind(null, file.id)}
+                />
                 <DeleteButton title={file.title} action={deleteFile.bind(null, file.id)} />
               </td>
             </tr>

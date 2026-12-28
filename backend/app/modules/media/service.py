@@ -134,6 +134,14 @@ def find_file(db: Session, owner_id: UUID, id: UUID) -> MediaFile:
     return file
 
 
+def lock_file(db: Session, owner_id: UUID, id: UUID) -> MediaFile:
+    """Keep the file from being changed or deleted until the caller commits."""
+    file = repository.lock_file(db, owner_id, id)
+    if file is None or file.status == FileStatus.UPLOADING:
+        raise FileNotFound
+    return file
+
+
 def create_links(db: Session, storage: Storage, owner_id: UUID, id: UUID) -> FileLinks:
     """There is nothing to play or download until the file is ready."""
     file = find_file(db, owner_id, id)
@@ -151,9 +159,7 @@ def rename_file(db: Session, owner_id: UUID, id: UUID, title: str) -> MediaFile:
     title = _clean_text(title)
     if not title:
         raise InvalidTitle
-    file = repository.lock_file(db, owner_id, id)
-    if file is None or file.status == FileStatus.UPLOADING:
-        raise FileNotFound
+    file = lock_file(db, owner_id, id)
     file.title = title
     return _commit(db, file)
 

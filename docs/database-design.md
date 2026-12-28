@@ -19,11 +19,10 @@
 ```mermaid
 erDiagram
   USER ||--o{ MEDIA_FILE : uploads
-  MEDIA_FILE ||--o{ TRANSCRIPTION_JOB : "is processed by"
-  TRANSCRIPTION_JOB ||--o| TRANSCRIPT : produces
-  TRANSCRIPT ||--o{ SEGMENT : contains
-  TRANSCRIPT ||--o{ REVIEW_EVENT : "is audited by"
-  TRANSCRIPTION_JOB ||--o{ ASR_USAGE : meters
+  MEDIA_FILE ||--o| TRANSCRIPTION : "is transcribed by"
+  TRANSCRIPTION ||--o{ SEGMENT : contains
+  TRANSCRIPTION ||--o{ REVIEW_EVENT : "is audited by (planned)"
+  TRANSCRIPTION ||--o{ ASR_USAGE : "meters (planned)"
 
   USER ||--o{ SESSION : "signs in with"
   USER { uuid id PK
@@ -63,36 +62,34 @@ erDiagram
     uuid subject_id "what it is about, for example a media file"
     timestamptz run_after
     int attempts "the row is deleted when the job is done" }
-  TRANSCRIPTION_JOB { uuid id PK
-    uuid media_file_id FK
+  TRANSCRIPTION { uuid id PK
+    uuid media_file_id FK "unique: at most one for each file"
     text status "see job-workflow-states.md"
-    text provider
-    text provider_request_id
-    text failure_reason
-    text idempotency_key }
-  TRANSCRIPT { uuid id PK
-    uuid job_id FK
+    text problem "why it failed, for the user"
+    text engine "null until transcribed"
     text language
-    int version }
+    float audio_seconds }
   SEGMENT { uuid id PK
-    uuid transcript_id FK
-    numeric start_seconds
-    numeric end_seconds
-    text speaker
+    uuid transcription_id FK
+    int position "unique within its transcription"
+    int speaker "1, 2, 3 in the order they first speak"
     text text
-    real confidence }
+    float start_seconds
+    float end_seconds
+    jsonb words "text, start and end of each word" }
   REVIEW_EVENT { uuid id PK
-    uuid transcript_id FK
+    uuid transcription_id FK
     uuid actor_id FK
     text action
     jsonb change }
   ASR_USAGE { uuid id PK
-    uuid job_id FK
+    uuid transcription_id FK
     numeric audio_seconds
     text provider }
 ```
 
+Words are stored inside their segment because they are always read and changed together. The text of a deleted file is deleted by the worker within seconds; the `media_files` row follows later.
+
 ## Open questions
 - Ownership model: per user, per team, or per organisation.
-- Word-level timings: store per word (large) or keep the vendor response in object storage and store segments only.
 - Retention periods for audio, transcripts, and audit events.
