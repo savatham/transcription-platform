@@ -1,10 +1,12 @@
 from typing import Annotated
+from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, Response, status
 
 from app.modules.accounts.dependencies import CurrentUser, DbSession
 from app.modules.transcripts import service
+from app.modules.transcripts.documents import CONTENT_TYPES, DocumentFormat
 from app.modules.transcripts.models import Transcription
 from app.modules.transcripts.schemas import (
     SegmentResponse,
@@ -39,6 +41,35 @@ def get_transcription(file_id: UUID, user: CurrentUser, db: DbSession) -> Transc
         is_test=transcription.engine == "fake",
         segments=[SegmentResponse.model_validate(segment) for segment in segments],
     )
+
+
+@router.get(
+    "/files/{file_id}/transcription/document",
+    response_class=Response,
+    responses={
+        200: {
+            "description": "The file, with its name in Content-Disposition",
+            "content": {
+                kind.split(";")[0]: {"schema": {"type": "string", "format": "binary"}}
+                for kind in CONTENT_TYPES.values()
+            },
+        }
+    },
+    summary="A transcript as a text, Word or PDF file",
+)
+def download_transcript(
+    file_id: UUID,
+    user: CurrentUser,
+    db: DbSession,
+    format: DocumentFormat,
+    speakers: Annotated[bool, Query(description="Say who is speaking")] = True,
+    times: Annotated[bool, Query(description="Say when each paragraph starts")] = True,
+) -> Response:
+    name, content = service.create_document(
+        db, user.id, file_id, format, speakers=speakers, times=times
+    )
+    headers = {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name, safe='')}"}
+    return Response(content, media_type=CONTENT_TYPES[format], headers=headers)
 
 
 @router.get(

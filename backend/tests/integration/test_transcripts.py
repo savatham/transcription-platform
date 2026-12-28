@@ -19,7 +19,7 @@ from app.integrations.storage import S3Storage
 from app.modules.jobs.models import Job
 from app.modules.jobs.service import MAXIMUM_ATTEMPTS, Handler, StopWorker, run_next
 from app.modules.media.models import FileStatus, MediaFile
-from app.modules.transcripts import repository, transcribing
+from app.modules.transcripts import repository, service, transcribing
 from app.modules.transcripts.models import Transcription, TranscriptSegment
 from app.workers.main import create_handlers
 from tests.integration.conftest import SignedIn
@@ -314,13 +314,50 @@ def test_another_users_transcript_does_not_exist(
     owner.post(url(id))
     work(database, storage, ScriptedEngine())
 
-    for method in ("GET", "POST"):
-        theirs = stranger.request(method, url(id))
-        unknown = stranger.request(method, url(str(uuid4())))
+    document = "/document?format=txt"
+    for method, rest in (("GET", ""), ("POST", ""), ("GET", document)):
+        theirs = stranger.request(method, url(id) + rest)
+        unknown = stranger.request(method, url(str(uuid4())) + rest)
         assert theirs.status_code == unknown.status_code == 404
         assert theirs.json()["error"]["code"] == unknown.json()["error"]["code"]
     listed = stranger.get("/api/v1/transcriptions", params={"file_id": [id]}).json()
     assert listed["items"] == []
+
+
+def test_a_transcript_can_be_downloaded(
+    browser: TestClient,
+    add_file: Callable[[TestClient], str],
+    database: Engine,
+    storage: S3Storage,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    id = add_file(browser)
+    address = f"{url(id)}/document"
+    assert browser.get(address, params={"format": "pdf"}).status_code == 404
+    browser.post(url(id))
+    early = browser.get(address, params={"format": "pdf"})
+    assert (early.status_code, early.json()["error"]["code"]) == (409, "transcript_not_ready")
+    work(database, storage, ScriptedEngine())
+    browser.patch(f"/api/v1/files/{id}", json={"title": "Jörg: part 1/2.MP3"})
+
+    starts = {"txt": "Jörg: part 1/2.MP3\n".encode(), "docx": b"PK", "pdf": b"%PDF"}
+    for format, start_of_file in starts.items():
+        answer = browser.get(address, params={"format": format})
+        assert answer.status_code == 200
+        assert answer.content.startswith(start_of_file)
+        name = f"J%C3%B6rg-%20part%201-2.{format}"
+        assert answer.headers["Content-Disposition"] == f"attachment; filename*=UTF-8''{name}"
+
+    plain = {"format": "txt", "speakers": "false", "times": "false"}
+    lines = browser.get(address, params=plain).text.split("\n\n")
+    assert lines[1:] == ["Hello there.", "Hi!\n"]
+    assert browser.get(address, params={"format": "exe"}).status_code == 422
+
+    monkeypatch.setattr(service, "_WAIT_SECONDS", 0.01)
+    with service._writing, service._writing:
+        busy = browser.get(address, params=plain)
+    assert (busy.status_code, busy.json()["error"]["code"]) == (503, "too_many_downloads")
+    assert browser.get(address, params=plain).status_code == 200
 
 
 def test_only_checked_files_can_be_transcribed(

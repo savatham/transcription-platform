@@ -24,7 +24,7 @@ flowchart LR
 |---|---|---|
 | Frontend | Screens, interaction, accessibility, calling the API | Business rules, DB access, vendor SDKs |
 | API | Auth, validation, orchestration, the contract | Do slow work inline |
-| Worker | Slow work: submit audio, ingest results, exports | Serve HTTP |
+| Worker | Slow work: check and prepare media, transcribe, large exports | Serve HTTP |
 | ASR adapter | Translate our model ⇄ the vendor's | Leak vendor types into the rest of the app |
 | PostgreSQL | Metadata, jobs, transcripts, audit trail | Hold audio bytes |
 | Object storage | Audio files and large artefacts | Hold business state |
@@ -36,7 +36,7 @@ flowchart LR
 4. A worker takes the job, marks it `processing`, hands the audio copy to the ASR adapter, waits for the answer, stores the text and marks it `transcribed`. `ASR_PROVIDER` chooses between Deepgram and a free fake one.
 5. The UI shows status as it changes (polling first; server-sent events if needed). The file page plays the recording and moves a ball over the words, always from the player's own position, so the two cannot drift apart.
 6. A reviewer opens the transcript (`in_review`), edits text and speaker labels with the audio alongside, every change audited, then approves.
-7. An approved transcript can be exported (formats to be defined in the product brief).
+7. A finished transcript can be downloaded as text, Word or PDF. The API makes the file on request and stores nothing: one transcript of two hours takes about a second. Exports of many files at once belong in the worker.
 
 States and transitions: [job-workflow-states.md](job-workflow-states.md).
 

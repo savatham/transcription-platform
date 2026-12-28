@@ -16,6 +16,8 @@ dependencies = [
   "psycopg[binary]>=3.3",
   "boto3>=1.45",
   "urllib3>=2.8",
+  "python-docx>=1.2",
+  "reportlab>=5.2",
 ]
 
 [dependency-groups]
@@ -55,4 +57,9 @@ strict = true
 [[tool.mypy.overrides]]
 # These have no type hints. Only app/integrations/storage.py uses them.
 module = ["boto3.*", "botocore.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# No type hints either. Only app/modules/transcripts/documents.py uses it.
+module = ["reportlab.*"]
 ignore_missing_imports = true

@@ -6,6 +6,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/app \
     PATH=/opt/venv/bin:$PATH
 WORKDIR /app
+# For PDF files, because the fonts that every PDF reader has lack many accented letters.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
 
 # Installs exactly what uv.lock lists; --locked fails the build if it is out of date.
 FROM base AS deps
