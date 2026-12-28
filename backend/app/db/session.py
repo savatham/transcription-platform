@@ -15,6 +15,8 @@ CONNECT_TIMEOUT_SECONDS = 2
 def get_engine() -> Engine:
     return create_engine(
         get_settings().database_url,
+        # Keeps user data out of SQL error messages.
+        hide_parameters=True,
         # Replaces connections that died while idle, for example after a database restart.
         pool_pre_ping=True,
         connect_args={"connect_timeout": CONNECT_TIMEOUT_SECONDS},

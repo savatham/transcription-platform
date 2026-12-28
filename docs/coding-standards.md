@@ -34,7 +34,7 @@ Type hints on every function. `mypy --strict` and `ruff` clean. Pydantic models 
 ## Errors and logging
 - Never swallow exceptions. Catch only what you can handle; otherwise let it reach the central handler.
 - Domain errors for expected failures (not found, forbidden, invalid state); unexpected errors log with full context and return a generic 500.
-- Structured logs, levels used meaningfully, always carrying a request or job ID. **Never log** audio, transcript text, tokens, keys, or personal data.
+- Structured logs, levels used meaningfully, always carrying a request or job ID. **Never log** audio, transcript text, tokens, keys, or personal data. Exception messages are logged, so never put user data in them.
 
 ## Configuration and secrets
 Environment variables only, read in one settings module. Real secrets never in git, images, logs, or client bundles. `.env.example` lists every variable with a safe placeholder.

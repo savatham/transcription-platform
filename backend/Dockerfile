@@ -25,6 +25,8 @@ CMD ["pytest"]
 
 # Production image: runtime dependencies only, without uv, non-root.
 FROM base AS prod
+# Safe by default: forgetting this setting must not switch off the production checks.
+ENV ENVIRONMENT=production
 COPY --from=deps /opt/venv /opt/venv
 COPY app ./app
 # So a release can apply its own migrations: `alembic upgrade head`.
