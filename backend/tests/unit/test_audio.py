@@ -1,13 +1,22 @@
 """Damaged and crafted files, given to the real FFmpeg."""
 
 import random
-import resource
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from app.integrations.audio import UnreadableAudio, make_compact_copy
+
+# Prints the length of the copy, and the most memory in kilobytes that FFmpeg used.
+MEASURE = """
+import resource, sys
+from pathlib import Path
+from app.integrations.audio import make_compact_copy
+seconds = make_compact_copy(Path(sys.argv[1]), "webm", Path(sys.argv[2]), 7200)
+print(seconds, resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)
+"""
 
 # Three seconds of sound, beginning three seconds after the picture.
 LATE_SOUND = ("-itsoffset", "3", "-f", "lavfi", "-i", "sine=duration=3")
@@ -45,11 +54,13 @@ def test_a_huge_gap_does_not_take_huge_memory(tmp_path: Path) -> None:
     record(source, "sine=duration=2", "-af", "asetpts=PTS+gt(T\\,1)*3600/TB", "-c:a", "libopus")
     assert source.stat().st_size < 100_000
 
-    seconds = make_compact_copy(source, "webm", tmp_path / "copy", 7200)
+    # In a small process of its own: Linux counts the memory of the process that starts FFmpeg too,
+    # and by now the one that runs all the tests can be larger than the limit.
+    command = [sys.executable, "-c", MEASURE, str(source), str(tmp_path / "copy")]
+    seconds, used_kilobytes = subprocess.check_output(command, text=True).split()  # noqa: S603
 
-    assert seconds < 70
-    used_kilobytes = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
-    assert used_kilobytes < 300_000
+    assert float(seconds) < 70
+    assert int(used_kilobytes) < 300_000
 
 
 def test_a_full_disk_is_not_blamed_on_the_file(tmp_path: Path) -> None:
