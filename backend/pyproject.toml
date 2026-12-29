@@ -9,7 +9,7 @@ requires-python = ">=3.11"
 # Lower bounds only: uv.lock pins the exact versions. Run `uv lock` after changing these.
 dependencies = [
   "fastapi>=0.115",
-  "uvicorn[standard]>=0.30",
+  "uvicorn[standard]>=0.58.0",
   "pydantic-settings>=2.4",
   "sqlalchemy>=2.1",
   "alembic>=1.20",
