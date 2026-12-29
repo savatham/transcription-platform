@@ -31,10 +31,6 @@ DATABASE_RETRY_SECONDS = 5
 logger = logging.getLogger("app.worker")
 
 
-def _stop(signal_number: int, frame: FrameType | None) -> None:
-    raise StopWorker
-
-
 def create_handlers(
     engine: Engine, storage: Storage, asr: AsrEngine, settings: Settings
 ) -> dict[str, Handler]:
@@ -63,22 +59,33 @@ def create_handlers(
 def main() -> None:
     settings = get_settings()
     configure_logging(settings.log_level)
-    signal.signal(signal.SIGTERM, _stop)
-    signal.signal(signal.SIGINT, _stop)
+    is_stopping = False
+
+    def stop(signal_number: int, frame: FrameType | None) -> None:
+        # Remembered too: a library that is interrupted can replace the exception with its own.
+        nonlocal is_stopping
+        is_stopping = True
+        raise StopWorker
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
     engine = get_engine()
     handlers = create_handlers(engine, get_storage(), create_asr_engine(settings), settings)
     remove_leftovers()
     logger.info("Worker started")
     try:
-        while True:
+        while not is_stopping:
             try:
                 if not run_next(engine, handlers):
                     time.sleep(IDLE_SECONDS)
             except SQLAlchemyError:
+                if is_stopping:
+                    break
                 logger.exception("The database did not answer, will try again")
                 time.sleep(DATABASE_RETRY_SECONDS)
     except StopWorker:
-        logger.info("Worker stopped")
+        pass
+    logger.info("Worker stopped")
 
 
 if __name__ == "__main__":
