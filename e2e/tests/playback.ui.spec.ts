@@ -108,7 +108,7 @@ test("the text can be used with the keyboard and without motion", async ({ page,
   await signUpAsNewUser(page, request);
   await openTranscript(page, "talk.wav", talk(20));
 
-  await page.getByRole("button", { name: "Edit text" }).focus();
+  await page.getByRole("button", { name: "Edit", exact: true }).focus();
   await page.keyboard.press("Tab");
   await expect(word(page, 0)).toBeFocused();
   for (const key of ["ArrowDown", "ArrowRight", "ArrowRight", "ArrowLeft"]) {

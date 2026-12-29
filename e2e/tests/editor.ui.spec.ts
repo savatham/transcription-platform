@@ -3,22 +3,25 @@ import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
 
 import { signUpAsNewUser } from "./accounts";
-import { openTranscript, play, position, talk, word } from "./transcripts";
+import {
+  bar,
+  button,
+  openTranscript,
+  paragraph,
+  play,
+  position,
+  startEditing,
+  talk,
+  word,
+} from "./transcripts";
 
 // The test engine always "hears" the same sentences, with 0.4 seconds for every word.
 const FIRST = "This is a test transcript, not what was really said.";
 const SECOND = "It lets us try every step without paying for a real one.";
 
 const box = (page: Page) => page.getByRole("textbox", { name: /^Speaker/ });
-const bar = (page: Page) => page.getByRole("group", { name: "Editing" });
-const paragraph = (page: Page, index: number) =>
-  page.getByRole("list").getByRole("listitem").nth(index);
-const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
-
 const question = (page: Page) =>
   page.getByRole("alert").filter({ hasText: "changed in another tab" });
-
-const startEditing = (page: Page) => button(page, "Edit text").click();
 
 /** Opens the paragraph of this word and replaces its text. */
 async function rewrite(page: Page, index: number, text: string) {

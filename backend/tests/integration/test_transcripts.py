@@ -322,12 +322,13 @@ def test_another_users_transcript_does_not_exist(
     work(database, storage, ScriptedEngine())
 
     segment = owner.get(url(id)).json()["segments"][0]["id"]
-    change = {"text": "Mine", "version": 1}
+    change = {"text": "Mine", "names": {"1": "Mine"}, "version": 1}
     for method, rest in (
         ("GET", ""),
         ("POST", ""),
         ("GET", "/document?format=txt"),
         ("PUT", f"/segments/{segment}"),
+        ("PUT", "/speakers"),
         ("DELETE", "/edits"),
     ):
         body = change if method == "PUT" else None
@@ -462,6 +463,82 @@ def test_an_emptied_paragraph_is_left_out_of_the_file(
 
 def test_text_that_is_too_long_is_refused(browser: TestClient, transcribed: str) -> None:
     assert change(browser, transcribed, "a" * 20_001, 1).status_code == 422
+
+
+def rename(browser: TestClient, address: str, names: dict[int, str | None], version: int) -> Any:
+    return browser.put(f"{address}/speakers", json={"names": names, "version": version})
+
+
+def names_in(browser: TestClient, address: str) -> list[str | None]:
+    return [speaker["name"] for speaker in browser.get(address).json()["speakers"]["items"]]
+
+
+def test_a_speaker_can_be_named_and_restored(browser: TestClient, transcribed: str) -> None:
+    original = browser.get(transcribed).json()
+    unnamed = [{"number": 1, "name": None}, {"number": 2, "name": None}]
+    assert original["speakers"] == {"version": 1, "items": unnamed}
+
+    saved = rename(browser, transcribed, {1: "  Anna \n Berg\x00 "}, 1)
+
+    assert saved.status_code == 200
+    assert saved.json() == {
+        "version": 2,
+        "items": [{"number": 1, "name": "Anna Berg"}, {"number": 2, "name": None}],
+    }
+    assert browser.get(transcribed).json() == {**original, "speakers": saved.json()}
+    document = browser.get(f"{transcribed}/document", params={"format": "txt"}).text
+    assert "Anna Berg  0:00\nHello there." in document
+    assert "Speaker 2  0:02\nHi!" in document
+
+    for _ in range(2):
+        assert browser.delete(f"{transcribed}/edits").status_code == 204
+    assert browser.get(transcribed).json()["speakers"] == {"version": 3, "items": unnamed}
+
+
+def test_a_name_can_be_taken_away_again(browser: TestClient, transcribed: str) -> None:
+    rename(browser, transcribed, {1: "Anna", 2: "David"}, 1)
+
+    assert rename(browser, transcribed, {1: None}, 2).status_code == 200
+    assert rename(browser, transcribed, {2: "Speaker 2"}, 3).status_code == 200
+
+    assert names_in(browser, transcribed) == [None, None]
+
+
+def test_an_older_tab_does_not_overwrite_newer_names(browser: TestClient, transcribed: str) -> None:
+    assert rename(browser, transcribed, {1: "Anna"}, 1).json()["version"] == 2
+
+    older = rename(browser, transcribed, {1: "Hannah"}, 1)
+    assert (older.status_code, older.json()["error"]["code"]) == (409, "speakers_changed")
+    # The answer to the first save got lost, and the same tab sends it again.
+    again = rename(browser, transcribed, {1: "Anna"}, 1)
+    assert (again.status_code, again.json()["version"]) == (200, 2)
+    assert names_in(browser, transcribed) == ["Anna", None]
+
+
+def test_renaming_from_two_tabs_at_once_keeps_one(browser: TestClient, transcribed: str) -> None:
+    with ThreadPoolExecutor() as pool:
+        names = [f"Name {number}" for number in range(6)]
+        answers = list(pool.map(lambda name: rename(browser, transcribed, {1: name}, 1), names))
+
+    assert sorted(answer.status_code for answer in answers) == [200, *[409] * 5]
+
+
+@pytest.mark.parametrize("name", ["", " ", "a" * 61, "ANNA", "speaker 1"])
+def test_a_name_that_cannot_be_used_is_refused(
+    browser: TestClient, transcribed: str, name: str
+) -> None:
+    version = 1
+    if name == "ANNA":
+        version = rename(browser, transcribed, {1: "Anna"}, 1).json()["version"]
+
+    assert rename(browser, transcribed, {2: name}, version).status_code == 422
+    assert names_in(browser, transcribed)[1] is None
+
+
+def test_an_unknown_speaker_cannot_be_named(browser: TestClient, transcribed: str) -> None:
+    answer = rename(browser, transcribed, {3: "Anna"}, 1)
+
+    assert (answer.status_code, answer.json()["error"]["code"]) == (404, "speaker_not_found")
 
 
 def test_only_checked_files_can_be_transcribed(

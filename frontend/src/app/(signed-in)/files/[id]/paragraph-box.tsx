@@ -21,10 +21,10 @@ export const EditingContext = createContext<Editing>({
   leave: () => {},
 });
 
-export const labelOf = ({ speaker, start_seconds }: Segment) =>
-  `Speaker ${speaker} at ${clockTime(Math.floor(start_seconds))}`;
+export const titleOf = ({ start_seconds }: Segment, speaker: string | undefined) =>
+  `${speaker || "Paragraph"} at ${clockTime(Math.floor(start_seconds))}`;
 
-export function ParagraphBox({ segment }: { segment: Segment }) {
+export function ParagraphBox({ segment, speaker }: { segment: Segment; speaker: string }) {
   const { box, type, leave } = useContext(EditingContext);
   const area = useRef<HTMLTextAreaElement>(null);
   const caret = useRef(box?.caret ?? 0);
@@ -59,7 +59,7 @@ export function ParagraphBox({ segment }: { segment: Segment }) {
     <textarea
       ref={area}
       data-box-start={segment.start_seconds}
-      aria-label={labelOf(segment)}
+      aria-label={titleOf(segment, speaker)}
       aria-describedby="edit-keys"
       value={text}
       maxLength={20_000}

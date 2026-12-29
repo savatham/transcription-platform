@@ -35,7 +35,9 @@ export function Transcript({ id, title, progress, transcription }: Props) {
       {progress === "transcribed" && segments.length === 0 && (
         <p>We found no speech in this recording.</p>
       )}
-      {segments.length > 0 && <TranscriptEditor id={id} segments={segments} />}
+      {transcription && segments.length > 0 && (
+        <TranscriptEditor id={id} segments={segments} speakers={transcription.speakers} />
+      )}
     </section>
   );
 }

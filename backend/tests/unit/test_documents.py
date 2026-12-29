@@ -24,9 +24,9 @@ TALK = Transcript(
     recorded="Uploaded December 26, 2026 · Length 1:05:09",
     is_test=False,
     passages=[
-        Passage(1, 0.4, "Hello & welcome."),
-        Passage(1, 9.9, "Tell me <more>."),
-        Passage(2, 3725, "Yes, about Málaga."),
+        Passage("Speaker 1", 0.4, "Hello & welcome."),
+        Passage("Speaker 1", 9.9, "Tell me <more>."),
+        Passage("Speaker 2", 3725, "Yes, about Málaga."),
     ],
 )
 
@@ -120,16 +120,18 @@ def test_a_test_transcript_says_so(format: DocumentFormat) -> None:
 @pytest.mark.parametrize("format", ["txt", "docx", "pdf"])
 def test_unusual_text_does_not_break_a_file(format: DocumentFormat) -> None:
     odd = [
-        Passage(1, 0, "a\x00b\x0bc\ufffe"),
-        Passage(1, 1, ""),
-        Passage(1, 2, "😀 日本 " + "x" * 500),
+        Passage("Speaker 1", 0, "a\x00b\x0bc\ufffe"),
+        Passage("Tom & <b>Jerry\x00", 1, ""),
+        Passage("Speaker 1", 2, "😀 日本 " + "x" * 500),
     ]
 
     content = write(
         Transcript("n" * 300, TALK.recorded, False, odd), format, speakers=True, times=True
     )
 
-    assert "abc" in " ".join(read(format, content))
+    everything = " ".join(read(format, content))
+    assert "abc" in everything
+    assert "Tom & <b>Jerry  0:01" in everything.replace("\xa0", " ")
 
 
 @pytest.mark.parametrize("font", ["DejaVuSans", "DejaVuSans-Bold"])

@@ -1,6 +1,15 @@
 import { UNREACHABLE } from "@/lib/api/error";
 import type { components } from "@/lib/api/schema";
 
+import {
+  describeLost,
+  findLost,
+  type Names,
+  type NamesResult,
+  newest,
+  type Speakers,
+} from "./speakers";
+
 export type Segment = components["schemas"]["SegmentResponse"];
 
 export type SaveResult =
@@ -9,7 +18,10 @@ export type SaveResult =
   | { gone: string } // deleted, with the message to show
   | { error: string; temporary: boolean };
 
-type Send = (segmentId: string, text: string, version: number) => Promise<SaveResult>;
+type Api = {
+  saveText: (segmentId: string, text: string, version: number) => Promise<SaveResult>;
+  saveNames: (names: Record<string, string | null>, version: number) => Promise<NamesResult>;
+};
 
 type State = {
   /** What the API answered, which can be newer than what the page was loaded with. */
@@ -19,6 +31,12 @@ type State = {
   /** Drafts that the API does not accept, with the reason. They wait for the next change. */
   refused: ReadonlyMap<string, string>;
   conflict: Segment | null;
+  /** What the API answered, which can be newer than what the page was loaded with. */
+  speakers: Speakers | null;
+  /** Names that still have to be saved. */
+  names: Names;
+  /** Why a new name was dropped. Stays until the next one. */
+  notice: string;
   error: string;
 };
 
@@ -27,19 +45,27 @@ const NOTHING: State = {
   drafts: new Map(),
   refused: new Map(),
   conflict: null,
+  speakers: null,
+  names: new Map(),
+  notice: "",
   error: "",
 };
 
 const FIRST_RETRY_MS = 3_000;
 const LONGEST_RETRY_MS = 30_000;
 const TIMEOUT_MS = 20_000; // a dead connection may never report an error
+const FAILURE = { error: UNREACHABLE, temporary: true };
 
-/** Saves one paragraph after the other, and keeps trying while the connection is lost. */
+/** Saves names and one paragraph after the other, and keeps trying while the connection is lost. */
 export class SaveQueue {
   state = NOTHING;
   #versions = new Map<string, number>(); // the version that each draft is based on
   // Texts that were sent without getting an answer. The API may have stored them all the same.
   #unanswered = new Map<string, Set<string>>();
+  // For each new name, what the API may have instead without another tab being involved: the name
+  // that the user saw, and those that were sent without getting an answer.
+  #expectedNames = new Map<number, Set<string | null>>();
+  #lostNames = 0;
   #commitTyping: (() => void) | null = null;
   #listeners = new Set<() => void>();
   #running: Promise<void> | null = null;
@@ -48,7 +74,7 @@ export class SaveQueue {
   #retry: ReturnType<typeof setTimeout> | undefined;
   #retryAfter = FIRST_RETRY_MS;
 
-  constructor(private readonly send: Send) {}
+  constructor(private readonly api: Api) {}
 
   subscribe = (listener: () => void) => {
     this.#listeners.add(listener);
@@ -66,7 +92,11 @@ export class SaveQueue {
 
   hasUnsavedText() {
     this.#commitTyping?.();
-    return this.state.drafts.size > 0;
+    return this.#hasDrafts();
+  }
+
+  #hasDrafts() {
+    return this.state.drafts.size > 0 || this.state.names.size > 0;
   }
 
   /** The newest version of a paragraph that this tab knows. */
@@ -86,12 +116,25 @@ export class SaveQueue {
     void this.flush();
   }
 
+  /** `loaded` is what the page was loaded with, and `seen` the name that the user replaces. */
+  rename(loaded: Speakers, number: number, seen: string | null, name: string | null) {
+    if (this.#isClosed) return;
+    this.#update({ notice: "" });
+    this.#adopt(loaded);
+    const { names } = this.state;
+    if (!names.has(number)) this.#expectedNames.set(number, new Set([seen]));
+    this.#update({ names: new Map(names).set(number, name) });
+    this.#adopt(loaded); // another tab may have renamed them while the user was typing
+    void this.flush();
+  }
+
   /** Saves now. False if something could not be saved. */
   async flush(): Promise<boolean> {
     clearTimeout(this.#retry);
+    const lostBefore = this.#lostNames;
     this.#running ??= this.#saveAll().finally(() => (this.#running = null));
     await this.#running;
-    return this.state.drafts.size === 0;
+    return !this.#hasDrafts() && this.#lostNames === lostBefore;
   }
 
   resolve(keep: "mine" | "newer") {
@@ -119,7 +162,9 @@ export class SaveQueue {
   discard() {
     clearTimeout(this.#retry);
     this.#unanswered.clear();
-    this.#update({ ...NOTHING, saved: this.state.saved });
+    this.#expectedNames.clear();
+    const { saved, speakers } = this.state;
+    this.#update({ ...NOTHING, saved, speakers });
   }
 
   /** For good, because the user or the file is gone. */
@@ -129,11 +174,16 @@ export class SaveQueue {
   }
 
   async #saveAll() {
-    while (!this.state.conflict && !this.#isPaused && !this.#isClosed) {
-      const draft = [...this.state.drafts].find(([id]) => !this.state.refused.has(id));
-      if (!draft) return;
+    while (!this.#isPaused && !this.#isClosed) {
+      // After a conflict, the user has to choose first.
+      const draft =
+        !this.state.conflict && [...this.state.drafts].find(([id]) => !this.state.refused.has(id));
+      if (!draft) {
+        if (this.state.names.size === 0 || !(await this.#saveNames())) return;
+        continue;
+      }
       const [id, text] = draft;
-      const result = await this.#sendInTime(id, text);
+      const result = await inTime(this.api.saveText(id, text, this.#versions.get(id) ?? 0));
       if ("segment" in result) {
         this.#versions.set(id, result.segment.version);
         this.#keepSaved(result.segment, text);
@@ -155,24 +205,68 @@ export class SaveQueue {
         this.#update({ refused: new Map(this.state.refused).set(id, result.error) });
       } else {
         this.#unanswered.set(id, new Set(this.#unanswered.get(id)).add(text));
-        this.#update({ error: result.error });
-        this.#retry = setTimeout(() => void this.flush(), this.#retryAfter);
-        this.#retryAfter = Math.min(2 * this.#retryAfter, LONGEST_RETRY_MS);
+        this.#retryLater(result.error);
         return;
       }
     }
   }
 
-  async #sendInTime(id: string, text: string): Promise<SaveResult> {
-    const failure = { error: UNREACHABLE, temporary: true };
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const tooLate = new Promise<SaveResult>((resolve) => {
-      timer = setTimeout(() => resolve(failure), TIMEOUT_MS);
-    });
-    const answer = this.send(id, text, this.#versions.get(id) ?? 0).catch(() => failure);
-    const result = await Promise.race([answer, tooLate]);
-    clearTimeout(timer);
-    return result;
+  /** False if it has to wait. */
+  async #saveNames(): Promise<boolean> {
+    const { names: sent, speakers } = this.state;
+    if (!speakers) return false;
+    // The API may store them without an answer reaching us.
+    for (const [number, name] of sent) this.#expectedNames.get(number)?.add(name);
+    const result = await inTime(this.api.saveNames(Object.fromEntries(sent), speakers.version));
+    if ("gone" in result) {
+      this.close();
+      this.#update({ error: result.gone });
+    } else if ("error" in result && result.temporary) {
+      if (this.state.names.size === 0) return true; // discarded meanwhile
+      this.#retryLater(result.error);
+      return false;
+    } else {
+      this.#retryAfter = FIRST_RETRY_MS;
+      this.#update({ error: "" });
+      if ("newer" in result) {
+        this.#adopt(result.newer);
+      } else if ("speakers" in result) {
+        this.#forgetNames(sent);
+        for (const [number, name] of sent) this.#expectedNames.set(number, new Set([name]));
+        this.#adopt(result.speakers);
+      } else {
+        this.#forgetNames(sent);
+        this.#lostNames += 1;
+        this.#update({ notice: result.error });
+      }
+    }
+    return true;
+  }
+
+  /** Goes on from newer names, without replacing what another tab has written meanwhile. */
+  #adopt(newer: Speakers) {
+    const speakers = newest(newer, this.state.speakers);
+    const lost = findLost(speakers, this.state.names, this.#expectedNames);
+    this.#update({ speakers });
+    if (lost.size === 0) return;
+    this.#forgetNames(lost);
+    this.#lostNames += lost.size;
+    this.#update({ notice: describeLost(lost) });
+  }
+
+  /** A name that the user has changed again since then stays. */
+  #forgetNames(names: Names) {
+    const left = new Map(this.state.names);
+    for (const [number, name] of names) {
+      if (left.get(number) === name) left.delete(number);
+    }
+    this.#update({ names: left });
+  }
+
+  #retryLater(error: string) {
+    this.#update({ error });
+    this.#retry = setTimeout(() => void this.flush(), this.#retryAfter);
+    this.#retryAfter = Math.min(2 * this.#retryAfter, LONGEST_RETRY_MS);
   }
 
   /** The user may have typed on since `text` was sent. That stays a draft. */
@@ -189,7 +283,7 @@ export class SaveQueue {
   #update(change: Partial<State>) {
     this.state = { ...this.state, ...change };
     // Adding the same listener again changes nothing.
-    if (this.state.drafts.size > 0) {
+    if (this.#hasDrafts()) {
       window.addEventListener("online", this.#onOnline);
       window.addEventListener("beforeunload", this.#warn);
     } else {
@@ -205,6 +299,16 @@ export class SaveQueue {
   #warn = (event: Event) => event.preventDefault();
 }
 
+async function inTime<Result>(sending: Promise<Result>): Promise<Result | typeof FAILURE> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tooLate = new Promise<typeof FAILURE>((resolve) => {
+    timer = setTimeout(() => resolve(FAILURE), TIMEOUT_MS);
+  });
+  const result = await Promise.race([sending.catch(() => FAILURE), tooLate]);
+  clearTimeout(timer);
+  return result;
+}
+
 function without<Value>(map: ReadonlyMap<string, Value>, id: string) {
   const others = new Map(map);
   others.delete(id);
@@ -217,10 +321,10 @@ const queues = new Map<string, SaveQueue>();
  * One for each file for as long as the tab is open. Saving then goes on when the user moves to
  * another page, and coming back never shows an older text.
  */
-export function queueFor(fileId: string, send: Send): SaveQueue {
+export function queueFor(fileId: string, api: Api): SaveQueue {
   // On the server, one map would be shared by all users.
-  if (typeof window === "undefined") return new SaveQueue(send);
-  const queue = queues.get(fileId) ?? new SaveQueue(send);
+  if (typeof window === "undefined") return new SaveQueue(api);
+  const queue = queues.get(fileId) ?? new SaveQueue(api);
   queues.set(fileId, queue);
   return queue;
 }

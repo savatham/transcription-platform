@@ -4,21 +4,35 @@ import { useEffect, useRef, useState } from "react";
 
 import { restoreOriginal } from "../actions";
 import { DownloadTranscript } from "./download-transcript";
-import { EditingContext, labelOf } from "./paragraph-box";
+import { EditingContext, titleOf } from "./paragraph-box";
 import { RestoreButton } from "./restore-button";
 import type { Segment } from "./save-queue";
+import { SpeakerDialog } from "./speaker-dialog";
+import type { Speakers } from "./speakers";
 import { SyncedText } from "./synced-text";
 import { useEditing } from "./use-editing";
 
 /** The text of a recording: follow it, correct it and download it. */
-export function TranscriptEditor({ id, segments: loaded }: { id: string; segments: Segment[] }) {
+export function TranscriptEditor({
+  id,
+  segments: loaded,
+  speakers: loadedSpeakers,
+}: {
+  id: string;
+  segments: Segment[];
+  speakers: Speakers;
+}) {
   const [isEditing, setIsEditing] = useState(false);
   const [returnTo, setReturnTo] = useState<{ id: string } | null>(null);
+  const [renaming, setRenaming] = useState<number | null>(null); // a speaker
   const toggle = useRef<HTMLButtonElement>(null);
-  const editing = useEditing(id, loaded);
-  const { segments, box, conflict, refused, isSaving } = editing;
+  const editing = useEditing(id, loaded, loadedSpeakers);
+  const { segments, speakers, labels, box, conflict, refused, notice, isSaving } = editing;
   const error =
-    editing.error || (refused && `${labelOf(refused.segment)}: ${refused.reason}`) || "";
+    editing.error ||
+    (refused &&
+      `${titleOf(refused.segment, labels.get(refused.segment.speaker))}: ${refused.reason}`) ||
+    "";
 
   const leave = () => {
     if (box) setReturnTo({ id: box.id });
@@ -41,6 +55,7 @@ export function TranscriptEditor({ id, segments: loaded }: { id: string; segment
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.altKey || !(event.ctrlKey || event.metaKey)) return;
     if (event.target instanceof HTMLInputElement) return; // the file's name has its own undo
+    if (document.querySelector("dialog[open]")) return;
     const key = event.key.toLowerCase();
     if (key !== "z" && key !== "y") return;
     event.preventDefault(); // the browser's own undo knows only the open paragraph
@@ -72,12 +87,14 @@ export function TranscriptEditor({ id, segments: loaded }: { id: string; segment
           aria-pressed={isEditing}
           onClick={() => (isEditing ? finish() : setIsEditing(true))}
         >
-          Edit text
+          Edit
         </button>
       </div>
       <EditingContext value={{ box, type: editing.type, leave }}>
         <SyncedText
           segments={segments}
+          labels={labels}
+          onRename={setRenaming}
           isEditing={isEditing}
           openId={box?.id ?? null}
           returnTo={returnTo}
@@ -87,7 +104,13 @@ export function TranscriptEditor({ id, segments: loaded }: { id: string; segment
           }}
         />
       </EditingContext>
-      {(isEditing || isSaving) && (
+      <SpeakerDialog
+        number={renaming}
+        speakers={speakers}
+        onRename={editing.rename}
+        onClose={() => setRenaming(null)}
+      />
+      {(isEditing || isSaving || notice) && (
         <div className="edit-bar" role="group" aria-label="Editing">
           {conflict && (
             <div className="conflict" role="alert">
@@ -129,7 +152,11 @@ export function TranscriptEditor({ id, segments: loaded }: { id: string; segment
                   Redo
                 </button>
                 <RestoreButton
-                  isEdited={isSaving || segments.some((segment) => segment.is_edited)}
+                  isEdited={
+                    isSaving ||
+                    segments.some((segment) => segment.is_edited) ||
+                    speakers.items.some((speaker) => speaker.name !== null)
+                  }
                   action={restore}
                 />
                 <button type="button" className="button" onClick={finish}>
@@ -137,8 +164,8 @@ export function TranscriptEditor({ id, segments: loaded }: { id: string; segment
                 </button>
               </>
             )}
-            <span role="status" className={conflict || error ? "error" : "hint"}>
-              {describe(isSaving, conflict !== null, error)}
+            <span role="status" className={conflict || error || notice ? "error" : "hint"}>
+              {describe(isSaving, conflict !== null, error, notice)}
             </span>
           </div>
         </div>
@@ -147,8 +174,9 @@ export function TranscriptEditor({ id, segments: loaded }: { id: string; segment
   );
 }
 
-function describe(isSaving: boolean, hasConflict: boolean, error: string) {
+function describe(isSaving: boolean, hasConflict: boolean, error: string, notice: string) {
   if (hasConflict) return "Not saved";
   if (error) return `Not saved. ${error}`;
-  return isSaving ? "Saving…" : "Saved";
+  if (isSaving) return "Saving…";
+  return notice || "Saved";
 }
