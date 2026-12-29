@@ -36,7 +36,7 @@ Users upload audio or video, get a transcript, correct it in a built-in editor, 
 See "Not in the backlog yet" in [the backlog](../backlog/README.md).
 
 ## 9. Decided on 2026-12-23
-English only. Prepaid minutes, with 30 free minutes once per account. Speaker labels included. Importing from a link comes later. The 2-hour limit is for each file. Files are private to each user.
+English only. Prepaid minutes, with 10 free minutes once per account (30 until the owner changed it on 2026-12-29). Speaker labels included. Importing from a link comes later. The 2-hour limit is for each file. Files are private to each user.
 
 ## 10. Open questions
 1. Minute packages, prices and currency (needed for [#33](https://github.com/savatham/transcription-platform/issues/33)).
