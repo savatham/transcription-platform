@@ -48,8 +48,11 @@ export function RestoreButton({ isEdited, action }: Props) {
         }}
       >
         <div className="stack">
-          <h2 id="restore">Restore the original text?</h2>
-          <p>All corrections in this transcript will be lost. This cannot be undone.</p>
+          <h2 id="restore">Restore the original?</h2>
+          <p>
+            All corrections and speaker names in this transcript will be lost. This cannot be
+            undone.
+          </p>
           <p className="error" aria-live="polite">
             {error}
           </p>

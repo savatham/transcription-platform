@@ -35,6 +35,18 @@ def find_for_file(db: Session, owner_id: UUID, file_id: UUID) -> Transcription |
     return db.scalar(_of_user(owner_id).where(Transcription.media_file_id == file_id))
 
 
+def lock_for_file(db: Session, owner_id: UUID, file_id: UUID) -> Transcription | None:
+    query = _of_user(owner_id).where(Transcription.media_file_id == file_id)
+    return db.scalar(query.with_for_update(of=Transcription))
+
+
+def list_speakers(db: Session, transcription_id: UUID) -> list[int]:
+    query = select(TranscriptSegment.speaker).where(
+        TranscriptSegment.transcription_id == transcription_id
+    )
+    return list(db.scalars(query.distinct().order_by(TranscriptSegment.speaker)))
+
+
 def list_segments(db: Session, transcription_id: UUID) -> list[TranscriptSegment]:
     query = select(TranscriptSegment).where(TranscriptSegment.transcription_id == transcription_id)
     return list(db.scalars(query.order_by(TranscriptSegment.position)))

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { saveSegment } from "../actions";
+import { saveNames, saveSegment } from "../actions";
 import { queueFor, type Segment } from "./save-queue";
+import { labelsOf, nameOf, newest, type Speakers, withNames } from "./speakers";
 
 const SAVE_AFTER_MS = 1_000;
 
@@ -15,7 +16,9 @@ export type Box = {
   caret: number;
 };
 
-type Step = { id: string; before: string; after: string };
+type Step =
+  | { id: string; before: string; after: string }
+  | { speaker: number; before: string | null; after: string | null };
 type History = { past: Step[]; future: Step[] };
 
 /** A value to draw, which event handlers and timers can also read before the next drawing. */
@@ -29,14 +32,16 @@ function useLive<T>(initial: T) {
   return [value, live, set] as const;
 }
 
-export function useEditing(fileId: string, loaded: Segment[]) {
-  const [queue] = useState(() => queueFor(fileId, saveSegment.bind(null, fileId)));
-  const getState = () => queue.state;
-  const { saved, drafts, refused, conflict, error } = useSyncExternalStore(
-    queue.subscribe,
-    getState,
-    getState,
+export function useEditing(fileId: string, loaded: Segment[], loadedSpeakers: Speakers) {
+  const [queue] = useState(() =>
+    queueFor(fileId, {
+      saveText: saveSegment.bind(null, fileId),
+      saveNames: saveNames.bind(null, fileId),
+    }),
   );
+  const getState = () => queue.state;
+  const state = useSyncExternalStore(queue.subscribe, getState, getState);
+  const { saved, drafts, refused, conflict, names, notice, error } = state;
   const [box, liveBox, setBox] = useLive<Box | null>(null);
   const [history, liveHistory, setHistory] = useLive<History>({ past: [], future: [] });
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -52,6 +57,12 @@ export function useEditing(fileId: string, loaded: Segment[]) {
       }),
     [queue, loaded, saved, drafts],
   );
+
+  const speakers = useMemo(
+    () => withNames(newest(loadedSpeakers, state.speakers), names),
+    [loadedSpeakers, state.speakers, names],
+  );
+  const labels = useMemo(() => labelsOf(speakers), [speakers]);
 
   const commit = () => {
     clearTimeout(timer.current);
@@ -83,7 +94,20 @@ export function useEditing(fileId: string, loaded: Segment[]) {
     setBox({ id, version, text, committed: tidy(text), caret });
   };
 
-  /** Returns the paragraph that was changed, if any. */
+  /** The newest names that this tab knows, also if they are not drawn or saved yet. */
+  const currentSpeakers = () =>
+    withNames(newest(loadedSpeakers, queue.state.speakers), queue.state.names);
+
+  /** `seen` is the name that the user replaces. Another tab may have changed it meanwhile. */
+  const rename = (speaker: number, seen: string | null, after: string | null) => {
+    commit(); // so that undo goes back in the right order
+    if (after === seen) return;
+    const step = { speaker, before: seen, after };
+    setHistory({ past: [...liveHistory.current.past, step], future: [] });
+    queue.rename(loadedSpeakers, speaker, seen, after);
+  };
+
+  /** Returns the paragraph whose text was changed, if any. */
   const step = (from: "past" | "future"): string | null => {
     commit();
     const [to, was, becomes] =
@@ -92,6 +116,18 @@ export function useEditing(fileId: string, loaded: Segment[]) {
         : (["past", "before", "after"] as const);
     const left = [...liveHistory.current[from]];
     for (let last = left.pop(); last; last = left.pop()) {
+      const keepStep = () => {
+        const others = [...liveHistory.current[to], last];
+        setHistory(
+          from === "past" ? { past: left, future: others } : { past: others, future: left },
+        );
+      };
+      if ("speaker" in last) {
+        if (nameOf(currentSpeakers(), last.speaker) !== last[was]) continue;
+        keepStep();
+        queue.rename(loadedSpeakers, last.speaker, last[was], last[becomes]);
+        return null;
+      }
       const { id } = last;
       const segment = loaded.find((segment) => segment.id === id);
       if (!segment) continue;
@@ -99,8 +135,7 @@ export function useEditing(fileId: string, loaded: Segment[]) {
       const now = queue.state.drafts.get(id) ?? latest.text;
       // Skips what no longer fits, because another tab has changed that paragraph.
       if (tidy(now) !== last[was]) continue;
-      const others = [...liveHistory.current[to], last];
-      setHistory(from === "past" ? { past: left, future: others } : { past: others, future: left });
+      keepStep();
       const text = last[becomes];
       const current = liveBox.current;
       if (current?.id === id) setBox({ ...current, text, committed: text });
@@ -158,6 +193,10 @@ export function useEditing(fileId: string, loaded: Segment[]) {
 
   return {
     segments,
+    speakers,
+    /** What to write above the paragraphs, by speaker number. */
+    labels,
+    rename,
     box,
     open,
     type,
@@ -170,9 +209,11 @@ export function useEditing(fileId: string, loaded: Segment[]) {
     resolve,
     replaceAll,
     error,
+    /** Why a new name was dropped. */
+    notice,
     /** A paragraph that the API does not accept. */
     refused: refusedSegment && { segment: refusedSegment, reason: refusal[1] },
-    isSaving: drafts.size > 0 || hasUnsavedTyping,
+    isSaving: drafts.size > 0 || names.size > 0 || hasUnsavedTyping,
     /** False if something could not be saved. */
     saveNow: () => {
       commit();

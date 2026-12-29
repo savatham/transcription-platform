@@ -19,6 +19,9 @@ import type { Segment } from "./save-queue";
 
 type Props = {
   segments: Segment[];
+  /** By speaker number. Empty if there is nobody to tell apart. */
+  labels: ReadonlyMap<number, string>;
+  onRename: (speaker: number) => void;
   isEditing: boolean;
   /** The paragraph that is open for typing. */
   openId: string | null;
@@ -36,7 +39,15 @@ const SCROLL_KEYS = ["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown"
  * The text, with a ball that follows the recording. A long recording has some 18,000 words, so the
  * moving parts change the page directly instead of having React compare every word again.
  */
-export function SyncedText({ segments, isEditing, openId, returnTo, onOpen }: Props) {
+export function SyncedText({
+  segments,
+  labels,
+  onRename,
+  isEditing,
+  openId,
+  returnTo,
+  onOpen,
+}: Props) {
   const { player } = usePlayback();
   const area = useRef<HTMLDivElement>(null);
   const ball = useRef<HTMLDivElement>(null);
@@ -152,6 +163,9 @@ export function SyncedText({ segments, isEditing, openId, returnTo, onOpen }: Pr
     const box = area.current;
     const first = box?.querySelector<HTMLElement>("[data-start]");
     if (first && !box?.querySelector("[data-start][tabindex]")) makeReachable(box, first);
+    const open = openId && document.getElementById(openId);
+    const row = open || box?.querySelector("[data-start][tabindex]")?.closest("li");
+    if (row) makeSpeakerReachable(box, row);
   }, [segments, isEditing, openId]);
 
   useEffect(() => {
@@ -211,7 +225,9 @@ export function SyncedText({ segments, isEditing, openId, returnTo, onOpen }: Pr
   return (
     <div ref={area} className="synced">
       <p id="word-keys" className="hint">
-        {isEditing ? "Select a word to correct its paragraph." : "Select a word to jump to it."}{" "}
+        {isEditing
+          ? "Select a word to correct its paragraph, or a speaker to name them."
+          : "Select a word to jump to it."}{" "}
         With the keyboard, use the arrow keys and Enter.
       </p>
       {isEditing && (
@@ -221,7 +237,13 @@ export function SyncedText({ segments, isEditing, openId, returnTo, onOpen }: Pr
       )}
       {/* The words inside take the keyboard focus, one at a time. */}
       <div onClick={onClick} onKeyDown={onKeyDown}>
-        <Words segments={segments} isEditing={isEditing} openId={openId} />
+        <Words
+          segments={segments}
+          labels={labels}
+          onRename={onRename}
+          isEditing={isEditing}
+          openId={openId}
+        />
       </div>
       <div ref={ball} className="ball" aria-hidden="true" hidden />
       {player && hasLeft && (
@@ -235,16 +257,22 @@ export function SyncedText({ segments, isEditing, openId, returnTo, onOpen }: Pr
   );
 }
 
-type WordsProps = Pick<Props, "segments" | "isEditing" | "openId">;
+type WordsProps = Pick<Props, "segments" | "labels" | "onRename" | "isEditing" | "openId">;
 
-const Words = memo(function Words({ segments, isEditing, openId }: WordsProps) {
+const Words = memo(function Words({ segments, labels, onRename, isEditing, openId }: WordsProps) {
   return (
     <ol className="transcript">
       {segments.map(
         (segment) =>
           // The user can leave a paragraph out by emptying it.
           (segment.text || isEditing) && (
-            <Paragraph key={segment.id} segment={segment} isOpen={segment.id === openId} />
+            <Paragraph
+              key={segment.id}
+              segment={segment}
+              label={labels.get(segment.speaker) ?? ""}
+              onRename={isEditing ? onRename : null}
+              isOpen={segment.id === openId}
+            />
           ),
       )}
     </ol>
@@ -253,9 +281,13 @@ const Words = memo(function Words({ segments, isEditing, openId }: WordsProps) {
 
 const Paragraph = memo(function Paragraph({
   segment,
+  label,
+  onRename,
   isOpen,
 }: {
   segment: Segment;
+  label: string;
+  onRename: Props["onRename"] | null;
   isOpen: boolean;
 }) {
   const { start_seconds: start, text } = segment;
@@ -263,10 +295,24 @@ const Paragraph = memo(function Paragraph({
   return (
     <li id={segment.id}>
       <p className="speaker">
-        Speaker {segment.speaker} <span>{clockTime(Math.floor(start))}</span>
+        {onRename ? (
+          // Only one can be reached with Tab: see `makeSpeakerReachable`.
+          <button
+            type="button"
+            className="link"
+            tabIndex={-1}
+            aria-label={label ? `${label}, change name` : undefined}
+            onClick={() => onRename(segment.speaker)}
+          >
+            {label || "Add speaker"}
+          </button>
+        ) : (
+          label
+        )}{" "}
+        <span>{clockTime(Math.floor(start))}</span>
       </p>
       {isOpen ? (
-        <ParagraphBox segment={segment} />
+        <ParagraphBox segment={segment} speaker={label} />
       ) : (
         <p>
           {words.map((word, index) => (
@@ -320,6 +366,15 @@ function makeReachable(area: HTMLElement | null, word: HTMLElement) {
   word.setAttribute("tabindex", "0");
   word.setAttribute("role", "button");
   word.setAttribute("aria-describedby", "word-keys");
+  const row = word.closest("li");
+  if (row) makeSpeakerReachable(area, row);
+}
+
+/** Of the many speaker buttons, Tab reaches the one of the paragraph that the user is in. */
+function makeSpeakerReachable(area: HTMLElement | null, row: HTMLElement) {
+  const before = area?.querySelectorAll('.speaker button[tabindex="0"]') ?? [];
+  for (const other of before) other.setAttribute("tabindex", "-1");
+  row.querySelector(".speaker button")?.setAttribute("tabindex", "0");
 }
 
 /** Where an arrow key leads: null at either end, undefined for any other key. */

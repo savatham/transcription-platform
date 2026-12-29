@@ -9,6 +9,7 @@ import type { components } from "@/lib/api/schema";
 
 import { loadFiles, loadTranscription, type PageQuery, snapshot } from "./load";
 import type { SaveResult } from "./[id]/save-queue";
+import type { NamesResult } from "./[id]/speakers";
 import { progressOf } from "./status";
 
 type Upload = components["schemas"]["UploadResponse"];
@@ -98,7 +99,35 @@ export async function saveSegment(
   return result ?? { error: error ?? UNREACHABLE, temporary: true };
 }
 
-/** Drops all corrections. Returns the message to show if it fails. */
+/** Names speakers. Null takes a name away. */
+export async function saveNames(
+  id: string,
+  names: Record<string, string | null>,
+  version: number,
+): Promise<NamesResult> {
+  let result: NamesResult | undefined;
+  const error = await errorFrom(async () => {
+    const api = await getApiClient();
+    const { data, error, response } = await api.PUT(
+      "/api/v1/files/{file_id}/transcription/speakers",
+      { params: { path: { file_id: id } }, body: { names, version } },
+    );
+    if (data) result = { speakers: data };
+    if (!error) return;
+    if (response.status === 409) {
+      const newer = (await loadTranscription(id))?.speakers;
+      if (newer) result = { newer };
+    }
+    if (response.status === 404) result = { gone: error.error.message };
+    // Signing in again, in another tab, also lets it go on.
+    const temporary = response.status >= 500 || response.status === 401;
+    result ??= { error: error.error.message, temporary };
+    return error;
+  });
+  return result ?? { error: error ?? UNREACHABLE, temporary: true };
+}
+
+/** Drops all corrections and names. Returns the message to show if it fails. */
 export async function restoreOriginal(id: string): Promise<string | null> {
   const error = await errorFrom(async () => {
     const api = await getApiClient();

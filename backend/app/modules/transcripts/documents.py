@@ -34,7 +34,7 @@ _TEST_NOTICE = "Test transcript. This text is made up. It is not what was said."
 
 @dataclass(frozen=True)
 class Passage:
-    speaker: int
+    speaker: str  # empty if nobody needs to be told apart
     start_seconds: float
     text: str
 
@@ -84,13 +84,13 @@ class _Block:
 
 
 def _blocks(passages: list[Passage], *, speakers: bool, times: bool) -> Iterator[_Block]:
-    before: int | None = None
+    before: str | None = None
     for passage in passages:
         # Without times, repeating the same name above every paragraph would only be noise.
         is_named = speakers and (times or passage.speaker != before)
         before = passage.speaker
         yield _Block(
-            speaker=f"Speaker {passage.speaker}" if is_named else "",
+            speaker=_printable(passage.speaker) if is_named else "",
             time=_clock_time(int(passage.start_seconds)) if times else "",
             text=_printable(passage.text),
         )
@@ -150,7 +150,7 @@ def _write_pdf(transcript: Transcript, blocks: list[_Block]) -> bytes:
     if transcript.is_test:
         story.append(Paragraph(f'<font name="Bold">{_TEST_NOTICE}</font>', body))
     for block in blocks:
-        names = [f'<font name="Bold">{block.speaker}</font>'] if block.speaker else []
+        names = [f'<font name="Bold">{escape(block.speaker)}</font>'] if block.speaker else []
         times = [f"{grey}{block.time}</font>"] if block.time else []
         if names or times:
             story.append(Paragraph("&nbsp;&nbsp;".join(names + times), label))

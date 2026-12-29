@@ -68,7 +68,9 @@ erDiagram
     text problem "why it failed, for the user"
     text engine "null until transcribed"
     text language
-    float audio_seconds }
+    float audio_seconds
+    jsonb speaker_names "by speaker number, only those the user named"
+    int speakers_version "counts the changes" }
   SEGMENT { uuid id PK
     uuid transcription_id FK
     int position "unique within its transcription"
@@ -91,7 +93,7 @@ erDiagram
     text provider }
 ```
 
-Words are stored inside their segment because they are always read and changed together. `text` and `words` always keep what the engine heard; corrections are stored beside them ([ADR 0006](decisions/0006-editing-transcripts.md)). The text of a deleted file is deleted by the worker within seconds; the `media_files` row follows later.
+Words are stored inside their segment because they are always read and changed together. `text` and `words` always keep what the engine heard; corrections are stored beside them ([ADR 0006](decisions/0006-editing-transcripts.md)). Speaker names belong to the whole transcript ([ADR 0007](decisions/0007-speakers.md)). The text of a deleted file is deleted by the worker within seconds; the `media_files` row follows later.
 
 ## Open questions
 - Ownership model: per user, per team, or per organisation.

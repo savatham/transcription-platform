@@ -303,6 +303,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/files/{file_id}/transcription/speakers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Name the speakers. Safe to repeat
+         * @description Speakers that are left out keep their names.
+         */
+        put: operations["change_speakers_api_v1_files__file_id__transcription_speakers_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/files/{file_id}/transcription/edits": {
         parameters: {
             query?: never;
@@ -313,7 +333,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Bring back the original text. Safe to repeat */
+        /** Bring back the original text and speakers. Safe to repeat */
         delete: operations["restore_original_api_v1_files__file_id__transcription_edits_delete"];
         options?: never;
         head?: never;
@@ -537,6 +557,44 @@ export interface components {
             /** Code */
             code: string;
         };
+        /** SpeakerResponse */
+        SpeakerResponse: {
+            /** Number */
+            number: number;
+            /**
+             * Name
+             * @description Null until the user gives them one
+             */
+            name: string | null;
+        };
+        /** SpeakersChange */
+        SpeakersChange: {
+            /**
+             * Names
+             * @description By speaker number. Null takes the name away
+             */
+            names: {
+                [key: string]: string | null;
+            };
+            /**
+             * Version
+             * @description The version that was changed
+             */
+            version: number;
+        };
+        /** SpeakersResponse */
+        SpeakersResponse: {
+            /**
+             * Version
+             * @description Send it along when saving a change
+             */
+            version: number;
+            /**
+             * Items
+             * @description Empty until transcribed
+             */
+            items: components["schemas"]["SpeakerResponse"][];
+        };
         /** TranscriptionResponse */
         TranscriptionResponse: {
             /**
@@ -559,6 +617,7 @@ export interface components {
              * @description Made up by the test engine
              */
             is_test: boolean;
+            speakers: components["schemas"]["SpeakersResponse"];
             /**
              * Segments
              * @description Empty until transcribed
@@ -1320,6 +1379,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SegmentResponse"];
+                };
+            };
+            /** @description Any error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    change_speakers_api_v1_files__file_id__transcription_speakers_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpeakersChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeakersResponse"];
                 };
             };
             /** @description Any error */

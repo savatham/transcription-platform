@@ -5,6 +5,7 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added
+- Name the speakers of a transcript. The names also appear in downloads.
 - Correct a transcript: changes save by themselves, can be undone, and keep the words in time with the sound. The original text can always be restored.
 - Download a transcript as a text, PDF or Word file, with or without speaker names and times.
 - Real transcripts from Deepgram (`ASR_PROVIDER=deepgram`), in English with speakers and word times. Recordings are kept out of the training of their models.

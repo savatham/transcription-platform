@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, BeforeValidator, ConfigDict, Field
 
 
 class TranscriptionStatusResponse(BaseModel):
@@ -43,6 +43,37 @@ class SegmentChange(BaseModel):
     version: Annotated[int, Field(description="The version that was changed")]
 
 
+class SpeakerResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    number: int
+    name: Annotated[str | None, Field(description="Null until the user gives them one")]
+
+
+class SpeakersResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    version: Annotated[int, Field(description="Send it along when saving a change")]
+    items: Annotated[list[SpeakerResponse], Field(description="Empty until transcribed")]
+
+
+def _tidy(name: object) -> object:
+    # The database cannot store the first one.
+    return " ".join(name.replace("\x00", "").split()) if isinstance(name, str) else name
+
+
+SpeakerName = Annotated[str, BeforeValidator(_tidy), Field(min_length=1, max_length=60)]
+
+
+class SpeakersChange(BaseModel):
+    names: Annotated[
+        dict[int, SpeakerName | None],
+        Field(max_length=100, description="By speaker number. Null takes the name away"),
+    ]
+    version: Annotated[int, Field(description="The version that was changed")]
+
+
 class TranscriptionResponse(TranscriptionStatusResponse):
     is_test: Annotated[bool, Field(description="Made up by the test engine")]
+    speakers: SpeakersResponse
     segments: Annotated[list[SegmentResponse], Field(description="Empty until transcribed")]

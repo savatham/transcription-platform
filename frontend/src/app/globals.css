@@ -478,8 +478,12 @@ dialog::backdrop {
   font-weight: 600;
 }
 
+.transcript .speaker .link {
+  font-weight: 600;
+  text-align: left;
+}
+
 .transcript .speaker span {
-  margin-left: 0.5rem;
   font-weight: 400;
   color: var(--muted);
 }

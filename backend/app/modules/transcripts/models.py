@@ -39,6 +39,10 @@ class Transcription(TimestampMixin, Base):
     engine: Mapped[str | None] = mapped_column(Text)
     language: Mapped[str | None] = mapped_column(Text)
     audio_seconds: Mapped[float | None] = mapped_column(Double)
+    # The names that the user gave, by speaker number. JSON has only texts as keys.
+    speaker_names: Mapped[dict[str, str]] = mapped_column(JSONB, default=dict, server_default="{}")
+    # Counts the changes, so that an older browser tab cannot overwrite newer names.
+    speakers_version: Mapped[int] = mapped_column(default=1, server_default="1")
 
 
 class TimedWord(TypedDict):

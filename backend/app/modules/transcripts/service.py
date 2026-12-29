@@ -1,6 +1,7 @@
 """Rules for starting and reading transcriptions."""
 
 import re
+from collections.abc import Collection, Mapping
 from threading import BoundedSemaphore
 from uuid import UUID
 
@@ -19,6 +20,7 @@ from app.modules.transcripts.documents import (
     write,
 )
 from app.modules.transcripts.models import Transcription, TranscriptionStatus, TranscriptSegment
+from app.modules.transcripts.speakers import Speaker, Speakers
 from app.modules.transcripts.timing import retime
 from app.modules.transcripts.transcribing import JOB_KIND
 
@@ -51,6 +53,21 @@ class SegmentNotFound(AppError):
 class SegmentChanged(AppError):
     status, code = 409, "segment_changed"
     message = "This paragraph was changed somewhere else in the meantime."
+
+
+class SpeakerNotFound(AppError):
+    status, code = 404, "speaker_not_found"
+    message = "This speaker no longer exists."
+
+
+class SpeakersChanged(AppError):
+    status, code = 409, "speakers_changed"
+    message = "The speakers were changed somewhere else in the meantime."
+
+
+class SpeakerNameTaken(AppError):
+    status, code = 422, "speaker_name_taken"
+    message = "Another speaker already has this name."
 
 
 class TooManyDownloads(AppError):
@@ -128,12 +145,46 @@ def change_text(
     return segment
 
 
+def speakers_of(transcription: Transcription, numbers: Collection[int]) -> Speakers:
+    names = transcription.speaker_names
+    items = [Speaker(number, names.get(str(number))) for number in sorted(set(numbers))]
+    return Speakers(transcription.speakers_version, items)
+
+
+def rename_speakers(
+    db: Session, owner_id: UUID, file_id: UUID, names: Mapping[int, str | None], version: int
+) -> Speakers:
+    """Name speakers, or take their names away. Safe to repeat if the answer got lost."""
+    transcription = repository.lock_for_file(db, owner_id, file_id)
+    if transcription is None:
+        raise TranscriptionNotFound
+    numbers = repository.list_speakers(db, transcription.id)
+    if not names.keys() <= set(numbers):
+        raise SpeakerNotFound
+    before = speakers_of(transcription, numbers)
+    after = before.renamed(names)
+    if after == before:
+        return before
+    if version != before.version:
+        raise SpeakersChanged
+    if after.has_name_twice():
+        raise SpeakerNameTaken
+    transcription.speaker_names = {str(s.number): s.name for s in after.items if s.name}
+    transcription.speakers_version += 1
+    saved = speakers_of(transcription, numbers)
+    db.commit()
+    return saved
+
+
 def restore_original(db: Session, owner_id: UUID, file_id: UUID) -> None:
-    """Drop all corrections. Safe to repeat."""
-    transcription = repository.find_for_file(db, owner_id, file_id)
+    """Drop all corrections and names. Safe to repeat."""
+    transcription = repository.lock_for_file(db, owner_id, file_id)
     if transcription is None:
         raise TranscriptionNotFound
     repository.remove_edits(db, transcription.id)
+    if transcription.speaker_names:
+        transcription.speaker_names = {}
+        transcription.speakers_version += 1
     db.commit()
 
 
@@ -153,12 +204,13 @@ def create_document(
     file = find_file(db, owner_id, file_id)
     if file.uploaded_at is None:
         raise RuntimeError("A transcribed file has no upload time")
+    labels = speakers_of(transcription, [segment.speaker for segment in segments]).labels()
     transcript = Transcript(
         title=file.title,
         recorded=describe_recording(file.uploaded_at, file.duration_seconds or 0),
         is_test=transcription.engine == "fake",
         passages=[
-            Passage(s.speaker, s.start_seconds, s.current_text)
+            Passage(labels[s.speaker], s.start_seconds, s.current_text)
             for s in segments
             if s.current_text  # the user can empty a paragraph to leave it out
         ],

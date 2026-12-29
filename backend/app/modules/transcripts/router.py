@@ -11,10 +11,13 @@ from app.modules.transcripts.models import Transcription, TranscriptSegment
 from app.modules.transcripts.schemas import (
     SegmentChange,
     SegmentResponse,
+    SpeakersChange,
+    SpeakersResponse,
     TranscriptionResponse,
     TranscriptionStatusList,
     TranscriptionStatusResponse,
 )
+from app.modules.transcripts.speakers import Speakers
 
 router = APIRouter(tags=["transcripts"])
 
@@ -37,9 +40,11 @@ def start_transcription(file_id: UUID, user: CurrentUser, db: DbSession) -> Tran
 def get_transcription(file_id: UUID, user: CurrentUser, db: DbSession) -> TranscriptionResponse:
     transcription, segments = service.read(db, user.id, file_id)
     state = TranscriptionStatusResponse.model_validate(transcription)
+    speakers = service.speakers_of(transcription, [segment.speaker for segment in segments])
     return TranscriptionResponse(
         **state.model_dump(),
         is_test=transcription.engine == "fake",
+        speakers=SpeakersResponse.model_validate(speakers),
         segments=[SegmentResponse.model_validate(segment) for segment in segments],
     )
 
@@ -56,10 +61,22 @@ def change_segment(
     return service.change_text(db, user.id, file_id, segment_id, change.text, change.version)
 
 
+@router.put(
+    "/files/{file_id}/transcription/speakers",
+    response_model=SpeakersResponse,
+    summary="Name the speakers. Safe to repeat",
+    description="Speakers that are left out keep their names.",
+)
+def change_speakers(
+    file_id: UUID, change: SpeakersChange, user: CurrentUser, db: DbSession
+) -> Speakers:
+    return service.rename_speakers(db, user.id, file_id, change.names, change.version)
+
+
 @router.delete(
     "/files/{file_id}/transcription/edits",
     status_code=status.HTTP_204_NO_CONTENT,
-    summary="Bring back the original text. Safe to repeat",
+    summary="Bring back the original text and speakers. Safe to repeat",
 )
 def restore_original(file_id: UUID, user: CurrentUser, db: DbSession) -> None:
     service.restore_original(db, user.id, file_id)

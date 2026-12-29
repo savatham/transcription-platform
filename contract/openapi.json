@@ -933,12 +933,71 @@
         }
       }
     },
+    "/api/v1/files/{file_id}/transcription/speakers": {
+      "put": {
+        "tags": [
+          "transcripts"
+        ],
+        "summary": "Name the speakers. Safe to repeat",
+        "description": "Speakers that are left out keep their names.",
+        "operationId": "change_speakers_api_v1_files__file_id__transcription_speakers_put",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "File Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpeakersChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpeakersResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Any error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/files/{file_id}/transcription/edits": {
       "delete": {
         "tags": [
           "transcripts"
         ],
-        "summary": "Bring back the original text. Safe to repeat",
+        "summary": "Bring back the original text and speakers. Safe to repeat",
         "operationId": "restore_original_api_v1_files__file_id__transcription_edits_delete",
         "security": [
           {
@@ -1510,6 +1569,88 @@
         ],
         "title": "SignUpConfirmation"
       },
+      "SpeakerResponse": {
+        "properties": {
+          "number": {
+            "type": "integer",
+            "title": "Number"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "Null until the user gives them one"
+          }
+        },
+        "type": "object",
+        "required": [
+          "number",
+          "name"
+        ],
+        "title": "SpeakerResponse"
+      },
+      "SpeakersChange": {
+        "properties": {
+          "names": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 60,
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "maxProperties": 100,
+            "title": "Names",
+            "description": "By speaker number. Null takes the name away"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version",
+            "description": "The version that was changed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "names",
+          "version"
+        ],
+        "title": "SpeakersChange"
+      },
+      "SpeakersResponse": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "title": "Version",
+            "description": "Send it along when saving a change"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SpeakerResponse"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "Empty until transcribed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "version",
+          "items"
+        ],
+        "title": "SpeakersResponse"
+      },
       "TranscriptionResponse": {
         "properties": {
           "file_id": {
@@ -1544,6 +1685,9 @@
             "title": "Is Test",
             "description": "Made up by the test engine"
           },
+          "speakers": {
+            "$ref": "#/components/schemas/SpeakersResponse"
+          },
           "segments": {
             "items": {
               "$ref": "#/components/schemas/SegmentResponse"
@@ -1559,6 +1703,7 @@
           "status",
           "problem",
           "is_test",
+          "speakers",
           "segments"
         ],
         "title": "TranscriptionResponse"
