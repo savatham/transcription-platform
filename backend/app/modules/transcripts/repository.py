@@ -6,11 +6,16 @@ Every query for a user needs the owner, so nobody can reach another user's trans
 from collections.abc import Collection
 from uuid import UUID
 
-from sqlalchemy import Select, delete, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy import Select, delete, select
+from sqlalchemy.orm import Session, defer, undefer
 
 from app.modules.media.models import FileStatus, MediaFile
-from app.modules.transcripts.models import Transcription, TranscriptionStatus, TranscriptSegment
+from app.modules.transcripts.models import (
+    Paragraph,
+    Transcription,
+    TranscriptionStatus,
+    TranscriptSegment,
+)
 
 
 def add(db: Session, transcription: Transcription) -> None:
@@ -40,38 +45,39 @@ def lock_for_file(db: Session, owner_id: UUID, file_id: UUID) -> Transcription |
     return db.scalar(query.with_for_update(of=Transcription))
 
 
-def list_speakers(db: Session, transcription_id: UUID) -> list[int]:
-    query = select(TranscriptSegment.speaker).where(
-        TranscriptSegment.transcription_id == transcription_id
-    )
-    return list(db.scalars(query.distinct().order_by(TranscriptSegment.speaker)))
-
-
 def list_segments(db: Session, transcription_id: UUID) -> list[TranscriptSegment]:
     query = select(TranscriptSegment).where(TranscriptSegment.transcription_id == transcription_id)
     return list(db.scalars(query.order_by(TranscriptSegment.position)))
 
 
-def lock_segment(
-    db: Session, owner_id: UUID, file_id: UUID, segment_id: UUID
-) -> TranscriptSegment | None:
-    transcriptions = _of_user(owner_id).where(Transcription.media_file_id == file_id)
-    query = select(TranscriptSegment).where(
-        TranscriptSegment.id == segment_id,
-        TranscriptSegment.transcription_id.in_(transcriptions.with_only_columns(Transcription.id)),
-    )
-    return db.scalar(query.with_for_update())
+def list_paragraphs(
+    db: Session, transcription_id: UUID, *, removed: bool = False, words: bool = True
+) -> list[Paragraph]:
+    """Without `words`, they are read when needed: those of a whole transcript are a lot."""
+    query = select(Paragraph).where(Paragraph.transcription_id == transcription_id)
+    if not removed:
+        query = query.where(~Paragraph.is_removed)
+    if not words:
+        query = query.options(defer(Paragraph.words))
+    return list(db.scalars(query.order_by(Paragraph.position)))
 
 
-def remove_edits(db: Session, transcription_id: UUID) -> None:
-    db.execute(
-        update(TranscriptSegment)
-        .where(
-            TranscriptSegment.transcription_id == transcription_id,
-            TranscriptSegment.edited_text.is_not(None),
-        )
-        .values(edited_text=None, edited_words=None, version=TranscriptSegment.version + 1)
+def load_words(db: Session, transcription_id: UUID, ids: Collection[UUID]) -> None:
+    """At once, for paragraphs that were listed without."""
+    query = select(Paragraph).where(
+        Paragraph.transcription_id == transcription_id, Paragraph.id.in_(ids)
     )
+    db.scalars(query.options(undefer(Paragraph.words))).all()
+
+
+def add_paragraphs(db: Session, paragraphs: Collection[Paragraph]) -> None:
+    db.add_all(paragraphs)
+
+
+def remove_paragraphs(db: Session, transcription_id: UUID) -> bool:
+    """Return whether there were any."""
+    query = delete(Paragraph).where(Paragraph.transcription_id == transcription_id)
+    return bool(db.scalars(query.returning(Paragraph.id)).all())
 
 
 def lock_unfinished(db: Session, id: UUID) -> tuple[Transcription, MediaFile] | None:

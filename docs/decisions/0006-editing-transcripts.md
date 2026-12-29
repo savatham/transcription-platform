@@ -1,6 +1,6 @@
 # ADR 0006: Editing transcripts
 
-- **Status:** Accepted
+- **Status:** Replaced by [ADR 0008](0008-whole-text-editor.md)
 - **Date:** 2026-12-28
 - **Deciders:** Product owner
 

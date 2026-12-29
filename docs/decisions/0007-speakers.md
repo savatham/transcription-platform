@@ -13,6 +13,7 @@ The engine tells speakers apart but does not know their names. Users want to see
 - **No two speakers with the same name.** Nobody could tell them apart in a download.
 - **A single speaker without a name is not shown.** Transcripts made before this feature follow the same rules.
 - **Restoring the original** also removes the names.
+- **A paragraph can be given to another speaker,** also to someone new ([ADR 0008](0008-whole-text-editor.md)). The next free number is chosen by the browser.
 
 ## Consequences
 - Names are personal data. They are deleted with the transcript and must never be logged.

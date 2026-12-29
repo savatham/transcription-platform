@@ -1,7 +1,8 @@
 """Rules for starting and reading transcriptions."""
 
 import re
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
 from threading import BoundedSemaphore
 from uuid import UUID
 
@@ -11,7 +12,7 @@ from app.core.errors import AppError
 from app.modules.jobs.service import enqueue, is_unfinished
 from app.modules.media.models import FileStatus
 from app.modules.media.service import find_file, lock_file
-from app.modules.transcripts import repository
+from app.modules.transcripts import editing, repository
 from app.modules.transcripts.documents import (
     DocumentFormat,
     Passage,
@@ -19,9 +20,15 @@ from app.modules.transcripts.documents import (
     describe_recording,
     write,
 )
-from app.modules.transcripts.models import Transcription, TranscriptionStatus, TranscriptSegment
+from app.modules.transcripts.editing import (
+    Change,
+    CurrentParagraph,
+    Removal,
+    Saved,
+    current_text,
+)
+from app.modules.transcripts.models import Transcription, TranscriptionStatus
 from app.modules.transcripts.speakers import Speaker, Speakers
-from app.modules.transcripts.timing import retime
 from app.modules.transcripts.transcribing import JOB_KIND
 
 
@@ -45,21 +52,6 @@ class TranscriptNotReady(AppError):
     message = "This transcript is not ready yet."
 
 
-class SegmentNotFound(AppError):
-    status, code = 404, "segment_not_found"
-    message = "This paragraph no longer exists."
-
-
-class SegmentChanged(AppError):
-    status, code = 409, "segment_changed"
-    message = "This paragraph was changed somewhere else in the meantime."
-
-
-class SpeakerNotFound(AppError):
-    status, code = 404, "speaker_not_found"
-    message = "This speaker no longer exists."
-
-
 class SpeakersChanged(AppError):
     status, code = 409, "speakers_changed"
     message = "The speakers were changed somewhere else in the meantime."
@@ -73,6 +65,14 @@ class SpeakerNameTaken(AppError):
 class TooManyDownloads(AppError):
     status, code = 503, "too_many_downloads"
     message = "Many files are being prepared right now. Please try again in a moment."
+
+
+@dataclass(frozen=True)
+class CurrentTranscript:
+    transcription: Transcription
+    paragraphs: list[CurrentParagraph]
+    speakers: Speakers
+    is_edited: bool
 
 
 # Writing a long file keeps the processor busy, which slows every other request down.
@@ -110,44 +110,42 @@ def list_for_files(db: Session, owner_id: UUID, file_ids: list[UUID]) -> list[Tr
     return repository.list_for_files(db, owner_id, file_ids)
 
 
-def read(
-    db: Session, owner_id: UUID, file_id: UUID
-) -> tuple[Transcription, list[TranscriptSegment]]:
+def read(db: Session, owner_id: UUID, file_id: UUID) -> CurrentTranscript:
     transcription = repository.find_for_file(db, owner_id, file_id)
     if transcription is None:
         raise TranscriptionNotFound
-    return transcription, repository.list_segments(db, transcription.id)
+    paragraphs, has_changed_text = current_text(db, transcription)
+    return CurrentTranscript(
+        transcription,
+        paragraphs,
+        speakers_of(transcription, [paragraph.speaker for paragraph in paragraphs]),
+        is_edited=has_changed_text or bool(transcription.speaker_names),
+    )
 
 
 def change_text(
-    db: Session, owner_id: UUID, file_id: UUID, segment_id: UUID, text: str, version: int
-) -> TranscriptSegment:
-    """Correct one paragraph. Safe to repeat if the answer got lost."""
-    segment = repository.lock_segment(db, owner_id, file_id, segment_id)
-    if segment is None:
-        raise SegmentNotFound
-    text = " ".join(text.replace("\x00", "").split())  # the database cannot store that one
-    if text != segment.current_text:
-        if version != segment.version:
-            raise SegmentChanged
-        if text == segment.text:
-            segment.edited_text = segment.edited_words = None
-        else:
-            segment.edited_text = text
-            segment.edited_words = retime(
-                segment.words, segment.start_seconds, segment.end_seconds, text
-            )
-        segment.version += 1
-        db.flush()
-        db.refresh(segment)
-    db.expunge(segment)
+    db: Session,
+    user_id: UUID,
+    file_id: UUID,
+    changes: Sequence[Change],
+    removals: Collection[Removal],
+) -> Saved:
+    """Correct, add and remove paragraphs. Safe to repeat if the answer got lost."""
+    # Locked, so that changes from several tabs are made one after the other.
+    transcription = repository.lock_for_file(db, user_id, file_id)
+    if transcription is None:
+        raise TranscriptionNotFound
+    if transcription.status != TranscriptionStatus.TRANSCRIBED:
+        raise TranscriptNotReady
+    saved = editing.save(db, transcription, user_id, changes, removals)
     db.commit()
-    return segment
+    return saved
 
 
 def speakers_of(transcription: Transcription, numbers: Collection[int]) -> Speakers:
-    names = transcription.speaker_names
-    items = [Speaker(number, names.get(str(number))) for number in sorted(set(numbers))]
+    """Those who speak, and those with a name, who can still be chosen for a paragraph."""
+    names = {int(number): name for number, name in transcription.speaker_names.items()}
+    items = [Speaker(number, names.get(number)) for number in sorted({*numbers, *names})]
     return Speakers(transcription.speakers_version, items)
 
 
@@ -158,9 +156,9 @@ def rename_speakers(
     transcription = repository.lock_for_file(db, owner_id, file_id)
     if transcription is None:
         raise TranscriptionNotFound
-    numbers = repository.list_speakers(db, transcription.id)
-    if not names.keys() <= set(numbers):
-        raise SpeakerNotFound
+    # Someone who was just added may not be in the saved text yet.
+    paragraphs, _ = current_text(db, transcription)
+    numbers = {*names, *(paragraph.speaker for paragraph in paragraphs)}
     before = speakers_of(transcription, numbers)
     after = before.renamed(names)
     if after == before:
@@ -181,7 +179,8 @@ def restore_original(db: Session, owner_id: UUID, file_id: UUID) -> None:
     transcription = repository.lock_for_file(db, owner_id, file_id)
     if transcription is None:
         raise TranscriptionNotFound
-    repository.remove_edits(db, transcription.id)
+    if repository.remove_paragraphs(db, transcription.id):
+        transcription.text_version += 1
     if transcription.speaker_names:
         transcription.speaker_names = {}
         transcription.speakers_version += 1
@@ -198,21 +197,22 @@ def create_document(
     times: bool,
 ) -> tuple[str, bytes]:
     """Return the name and the content of a file to download."""
-    transcription, segments = read(db, owner_id, file_id)
+    current = read(db, owner_id, file_id)
+    transcription = current.transcription
     if transcription.status != TranscriptionStatus.TRANSCRIBED:
         raise TranscriptNotReady
     file = find_file(db, owner_id, file_id)
     if file.uploaded_at is None:
         raise RuntimeError("A transcribed file has no upload time")
-    labels = speakers_of(transcription, [segment.speaker for segment in segments]).labels()
+    labels = current.speakers.labels()
     transcript = Transcript(
         title=file.title,
         recorded=describe_recording(file.uploaded_at, file.duration_seconds or 0),
         is_test=transcription.engine == "fake",
         passages=[
-            Passage(labels[s.speaker], s.start_seconds, s.current_text)
-            for s in segments
-            if s.current_text  # the user can empty a paragraph to leave it out
+            Passage(labels[paragraph.speaker], paragraph.start_seconds, paragraph.text)
+            for paragraph in current.paragraphs
+            if paragraph.text  # the user can empty a paragraph to leave it out
         ],
     )
     db.rollback()  # gives the database connection back: writing a long file takes seconds

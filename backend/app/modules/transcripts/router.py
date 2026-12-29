@@ -7,17 +7,20 @@ from fastapi import APIRouter, Query, Response, status
 from app.modules.accounts.dependencies import CurrentUser, DbSession
 from app.modules.transcripts import service
 from app.modules.transcripts.documents import CONTENT_TYPES, DocumentFormat
-from app.modules.transcripts.models import Transcription, TranscriptSegment
+from app.modules.transcripts.editing import Change, Removal, Saved
+from app.modules.transcripts.models import Transcription
 from app.modules.transcripts.schemas import (
-    SegmentChange,
     SegmentResponse,
     SpeakersChange,
     SpeakersResponse,
+    TextChange,
+    TextChangeResponse,
     TranscriptionResponse,
     TranscriptionStatusList,
     TranscriptionStatusResponse,
 )
 from app.modules.transcripts.speakers import Speakers
+from app.modules.transcripts.timing import SaidWord
 
 router = APIRouter(tags=["transcripts"])
 
@@ -38,27 +41,38 @@ def start_transcription(file_id: UUID, user: CurrentUser, db: DbSession) -> Tran
     summary="The status of a transcription, and its text",
 )
 def get_transcription(file_id: UUID, user: CurrentUser, db: DbSession) -> TranscriptionResponse:
-    transcription, segments = service.read(db, user.id, file_id)
-    state = TranscriptionStatusResponse.model_validate(transcription)
-    speakers = service.speakers_of(transcription, [segment.speaker for segment in segments])
+    current = service.read(db, user.id, file_id)
+    state = TranscriptionStatusResponse.model_validate(current.transcription)
     return TranscriptionResponse(
         **state.model_dump(),
-        is_test=transcription.engine == "fake",
-        speakers=SpeakersResponse.model_validate(speakers),
-        segments=[SegmentResponse.model_validate(segment) for segment in segments],
+        is_test=current.transcription.engine == "fake",
+        is_edited=current.is_edited,
+        speakers=SpeakersResponse.model_validate(current.speakers),
+        text_version=current.transcription.text_version,
+        segments=[SegmentResponse.model_validate(item) for item in current.paragraphs],
     )
 
 
 @router.put(
-    "/files/{file_id}/transcription/segments/{segment_id}",
-    response_model=SegmentResponse,
-    summary="Correct the text of one paragraph. Safe to repeat",
-    description="Unchanged words keep their times. New words share the time between them.",
+    "/files/{file_id}/transcription/segments",
+    response_model=TextChangeResponse,
+    summary="Correct, add and remove paragraphs, all or none of them. Safe to repeat",
+    description="Refused if one of them was changed since `version`. "
+    "Words without a time share the time between the words around them.",
 )
-def change_segment(
-    file_id: UUID, segment_id: UUID, change: SegmentChange, user: CurrentUser, db: DbSession
-) -> TranscriptSegment:
-    return service.change_text(db, user.id, file_id, segment_id, change.text, change.version)
+def change_text(file_id: UUID, change: TextChange, user: CurrentUser, db: DbSession) -> Saved:
+    changes = [
+        Change(
+            id=item.id,
+            version=item.version,
+            after=item.after,
+            speaker=item.speaker,
+            words=[SaidWord(text=w.text, start=w.start, end=w.end) for w in item.words],
+        )
+        for item in change.changed
+    ]
+    removals = [Removal(item.id, item.version) for item in change.removed]
+    return service.change_text(db, user.id, file_id, changes, removals)
 
 
 @router.put(

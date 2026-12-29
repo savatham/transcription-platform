@@ -1,34 +1,12 @@
-"use client";
-
-import {
-  Fragment,
-  memo,
-  type KeyboardEvent,
-  type MouseEvent,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import type { Editor } from "@tiptap/core";
+import type { Node as Part } from "@tiptap/pm/model";
+import { EditorContent } from "@tiptap/react";
+import { type MouseEvent, useEffect, useRef, useState } from "react";
 
 import { findWord, flightProgress } from "@/lib/bounce";
-import { clockTime } from "@/lib/duration";
 
-import { ParagraphBox } from "./paragraph-box";
 import { usePlayback } from "./playback";
-import type { Segment } from "./save-queue";
-
-type Props = {
-  segments: Segment[];
-  /** By speaker number. Empty if there is nobody to tell apart. */
-  labels: ReadonlyMap<number, string>;
-  onRename: (speaker: number) => void;
-  isEditing: boolean;
-  /** The paragraph that is open for typing. */
-  openId: string | null;
-  /** The paragraph to go back to if what had the focus is gone. */
-  returnTo: { id: string } | null;
-  onOpen: (segment: Segment, caret: number) => void;
-};
+import { type SpokenWord, wordsInTime } from "./words";
 
 const BOUNCE_PIXELS = 14;
 // Scroll events arrive a little after the scrolling. Until then, they are our own.
@@ -37,67 +15,78 @@ const SCROLL_KEYS = ["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown"
 
 /**
  * The text, with a ball that follows the recording. A long recording has some 18,000 words, so the
- * moving parts change the page directly instead of having React compare every word again.
+ * moving parts change the page directly.
  */
-export function SyncedText({
-  segments,
-  labels,
-  onRename,
-  isEditing,
-  openId,
-  returnTo,
-  onOpen,
-}: Props) {
+export function SyncedText({ editor }: { editor: Editor }) {
   const { player } = usePlayback();
   const area = useRef<HTMLDivElement>(null);
   const ball = useRef<HTMLDivElement>(null);
   const following = useRef(true);
-  const ownScrollUntil = useRef(0);
-  const glide = useRef(0); // the next frame of our own scrolling
-  const [hasLeft, setHasLeft] = useState(false); // the user scrolled away while it plays
+  const show = useRef(() => {}); // scrolls to the word that is being said
+  const [hasLeft, setHasLeft] = useState(false); // the user is somewhere else while it plays
 
   const setFollowing = (follow: boolean) => {
     following.current = follow;
     setHasLeft(!follow);
   };
 
-  const show = (word: HTMLElement) => {
-    cancelAnimationFrame(glide.current);
-    const distance = distanceTo(word);
-    const goal = window.scrollY + distance;
-    const isFar = Math.abs(distance) > 2 * window.innerHeight;
-    const calm = isFar || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    // Not the browser's smooth scrolling: while that runs, Chromium ignores the user's wheel.
-    const step = () => {
-      const before = window.scrollY;
-      const left = goal - before;
-      if (Math.abs(left) < 1) return;
-      const part = calm ? left : Math.sign(left) * Math.max(1, Math.abs(left) * 0.15);
-      ownScrollUntil.current = performance.now() + OWN_SCROLL_MS;
-      window.scrollTo({ top: before + part, behavior: "instant" });
-      if (window.scrollY !== before) glide.current = requestAnimationFrame(step);
-    };
-    step();
-  };
-
   useEffect(() => {
     const [box, dot] = [area.current, ball.current];
     if (!player || !box || !dot) return;
-    const { starts, elements } = wordsInTime(box);
-    let current: HTMLElement | undefined;
+    let read: Part | undefined;
+    let words: SpokenWord[] = [];
+    let starts: number[] = [];
+    let current: SpokenWord | undefined;
     let frame = 0;
+    let glide = 0; // the next frame of our own scrolling
+    let ownScrollUntil = 0;
+
+    const rangeOf = (word: SpokenWord) => {
+      const range = new Range();
+      const { node: first, offset: from } = editor.view.domAtPos(word.from, 1);
+      const { node: last, offset: to } = editor.view.domAtPos(word.to, -1);
+      range.setStart(first, from);
+      range.setEnd(last, to);
+      return range;
+    };
+
+    const scrollTo = (word: SpokenWord) => {
+      cancelAnimationFrame(glide);
+      if (isWellInView(rangeOf(word))) return;
+      // Not the browser's smooth scrolling: while that runs, Chromium ignores the user's wheel.
+      const step = () => {
+        if (editor.isDestroyed || word !== current) return;
+        // Every time anew: the browser learns the height of paragraphs only when they are shown.
+        const left = distanceTo(rangeOf(word));
+        if (Math.abs(left) < 1) return;
+        const isFar = Math.abs(left) > 2 * window.innerHeight;
+        const isCalm = isFar || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        const part = isCalm ? left : Math.sign(left) * Math.max(1, Math.abs(left) * 0.15);
+        const before = window.scrollY;
+        ownScrollUntil = performance.now() + OWN_SCROLL_MS;
+        window.scrollTo({ top: before + part, behavior: "instant" });
+        if (window.scrollY !== before) glide = requestAnimationFrame(step);
+      };
+      step();
+    };
 
     const draw = () => {
+      if (editor.isDestroyed) return;
+      if (read !== editor.state.doc) {
+        read = editor.state.doc;
+        words = wordsInTime(read);
+        starts = words.map(({ start }) => start);
+      }
       const seconds = player.currentTime;
       const index = findWord(starts, seconds);
-      const [word, next] = [elements[index], elements[index + 1]];
+      const [word, next] = [words[index], words[index + 1]];
+      const range = word && rangeOf(word);
       if (word !== current) {
-        current?.classList.remove("now");
-        word?.classList.add("now");
         current = word;
-        if (word && following.current && !player.paused) show(word);
+        highlight(range);
+        if (word && following.current && !player.paused) scrollTo(word);
       }
-      moveBall(dot, box, word, next, flightProgress(starts, index, seconds));
+      moveBall(dot, box, range, next && rangeOf(next), flightProgress(starts, index, seconds));
     };
     const run = () => {
       draw();
@@ -105,8 +94,7 @@ export function SyncedText({
     };
     const start = () => {
       cancelAnimationFrame(frame);
-      setFollowing(openId === null); // scrolling away would disturb the typing
-      current?.classList.remove("now");
+      setFollowing(true);
       current = undefined; // so that the page scrolls to it
       run();
     };
@@ -115,22 +103,30 @@ export function SyncedText({
       setHasLeft(false);
       draw();
     };
+    show.current = () => {
+      if (current) scrollTo(current);
+    };
 
     const leave = () => {
-      cancelAnimationFrame(glide.current);
+      cancelAnimationFrame(glide);
       if (!player.paused && following.current) setFollowing(false);
     };
     const onScroll = () => {
-      if (performance.now() > ownScrollUntil.current) leave();
+      if (performance.now() > ownScrollUntil) leave();
     };
     // Right after our own scrolling, scroll events alone do not show that the user did it.
-    const onKey = (event: globalThis.KeyboardEvent) => {
-      const inText = event.target === document.body || wordAt(event.target);
-      if (inText && !event.defaultPrevented && SCROLL_KEYS.includes(event.key)) leave();
+    const onKey = ({ target, key }: KeyboardEvent) => {
+      const isInText = target === document.body || editor.view.dom.contains(target as Node);
+      if (isInText && SCROLL_KEYS.includes(key)) leave();
+    };
+    const onEdit = ({ transaction }: { transaction: { getMeta: (key: string) => unknown } }) => {
+      // Our own changes, such as the times of new words, do not mean that the user is typing.
+      if (transaction.getMeta("addToHistory") !== false) leave();
+      if (player.paused) draw();
     };
     // Browsers may scroll by themselves when the lines break differently.
     const onResize = () => {
-      ownScrollUntil.current = performance.now() + OWN_SCROLL_MS;
+      ownScrollUntil = performance.now() + OWN_SCROLL_MS;
       draw();
     };
 
@@ -147,103 +143,42 @@ export function SyncedText({
     window.addEventListener("wheel", leave, { signal, passive: true });
     window.addEventListener("touchmove", leave, { signal, passive: true });
     window.addEventListener("scroll", onScroll, { signal, passive: true });
+    editor.on("update", onEdit);
     if (player.paused) draw();
-    else run(); // the page was loaded again, for example after renaming the file
+    else run(); // the original was restored while it plays
     return () => {
       listening.abort();
+      editor.off("update", onEdit);
       cancelAnimationFrame(frame);
-      cancelAnimationFrame(glide.current);
-      current?.classList.remove("now");
+      cancelAnimationFrame(glide);
+      highlight(undefined);
       dot.hidden = true;
     };
-  }, [player, segments, openId]);
+  }, [editor, player]);
 
-  // Only one word can be reached with Tab. The arrow keys pass that on.
-  useEffect(() => {
-    const box = area.current;
-    const first = box?.querySelector<HTMLElement>("[data-start]");
-    if (first && !box?.querySelector("[data-start][tabindex]")) makeReachable(box, first);
-    const open = openId && document.getElementById(openId);
-    const row = open || box?.querySelector("[data-start][tabindex]")?.closest("li");
-    if (row) makeSpeakerReachable(box, row);
-  }, [segments, isEditing, openId]);
-
-  useEffect(() => {
-    if (returnTo === null || document.activeElement !== document.body) return;
-    const word = document.getElementById(returnTo.id)?.querySelector<HTMLElement>("[data-start]");
-    if (!word) return;
-    makeReachable(area.current, word);
-    word.focus({ preventScroll: true });
-  }, [returnTo]);
-
-  const jump = (word: HTMLElement) => {
-    if (!player) return;
-    setFollowing(true);
-    makeReachable(area.current, word);
-    seek(player, Number(word.dataset.start));
-  };
-
-  const open = (word: HTMLElement) => {
-    const segment = segments.find(({ id }) => id === word.closest("li")?.id);
-    if (!segment) return;
-    if (player?.paused)
-      seek(player, Number(word.dataset.start)); // to listen to this place
-    else if (player) setFollowing(false);
-    onOpen(segment, caretAt(segment, word));
+  /** Listening starts where the user clicks. While it plays, a click only places the cursor. */
+  const onClick = (event: MouseEvent) => {
+    // The empty part of the page below the text.
+    if (event.clientY > editor.view.dom.getBoundingClientRect().bottom) {
+      editor.commands.focus("end");
+      return;
+    }
+    const word = event.target instanceof Element && event.target.closest("[data-start]");
+    // Selecting text also ends in a click.
+    if (!word || !player || !editor.state.selection.empty) return;
+    if (player.paused) seek(player, Number(word.getAttribute("data-start")));
+    else setFollowing(false);
   };
 
   const followAgain = () => {
     setFollowing(true);
-    const word = area.current?.querySelector<HTMLElement>(".now");
-    if (word) show(word);
-  };
-
-  const onClick = (event: MouseEvent) => {
-    const word = wordAt(event.target);
-    // Selecting text to copy it also ends in a click.
-    if (word && window.getSelection()?.isCollapsed !== false) (isEditing ? open : jump)(word);
-  };
-
-  const onKeyDown = (event: KeyboardEvent) => {
-    const word = wordAt(event.target);
-    if (!word || event.altKey || event.ctrlKey || event.metaKey) return;
-    if (event.key === "Enter" || event.key === " ") {
-      (isEditing ? open : jump)(word);
-    } else {
-      const target = neighbour(area.current, word, event.key);
-      if (target === undefined) return;
-      if (target) {
-        makeReachable(area.current, target);
-        target.focus({ preventScroll: true });
-        show(target);
-        if (player && !player.paused) setFollowing(false); // or it would take them away again
-      }
-    }
-    event.preventDefault();
+    show.current();
   };
 
   return (
     <div ref={area} className="synced">
-      <p id="word-keys" className="hint">
-        {isEditing
-          ? "Select a word to correct its paragraph, or a speaker to name them."
-          : "Select a word to jump to it."}{" "}
-        With the keyboard, use the arrow keys and Enter.
-      </p>
-      {isEditing && (
-        <p id="edit-keys" className="hint">
-          Your corrections are saved by themselves. Enter closes the paragraph.
-        </p>
-      )}
-      {/* The words inside take the keyboard focus, one at a time. */}
-      <div onClick={onClick} onKeyDown={onKeyDown}>
-        <Words
-          segments={segments}
-          labels={labels}
-          onRename={onRename}
-          isEditing={isEditing}
-          openId={openId}
-        />
+      <div className="sheet" onClick={onClick}>
+        <EditorContent editor={editor} />
       </div>
       <div ref={ball} className="ball" aria-hidden="true" hidden />
       {player && hasLeft && (
@@ -257,161 +192,49 @@ export function SyncedText({
   );
 }
 
-type WordsProps = Pick<Props, "segments" | "labels" | "onRename" | "isEditing" | "openId">;
-
-const Words = memo(function Words({ segments, labels, onRename, isEditing, openId }: WordsProps) {
-  return (
-    <ol className="transcript">
-      {segments.map(
-        (segment) =>
-          // The user can leave a paragraph out by emptying it.
-          (segment.text || isEditing) && (
-            <Paragraph
-              key={segment.id}
-              segment={segment}
-              label={labels.get(segment.speaker) ?? ""}
-              onRename={isEditing ? onRename : null}
-              isOpen={segment.id === openId}
-            />
-          ),
-      )}
-    </ol>
-  );
-});
-
-const Paragraph = memo(function Paragraph({
-  segment,
-  label,
-  onRename,
-  isOpen,
-}: {
-  segment: Segment;
-  label: string;
-  onRename: Props["onRename"] | null;
-  isOpen: boolean;
-}) {
-  const { start_seconds: start, text } = segment;
-  const words = segment.words.length > 0 ? segment.words : [{ start, text: text || "(empty)" }];
-  return (
-    <li id={segment.id}>
-      <p className="speaker">
-        {onRename ? (
-          // Only one can be reached with Tab: see `makeSpeakerReachable`.
-          <button
-            type="button"
-            className="link"
-            tabIndex={-1}
-            aria-label={label ? `${label}, change name` : undefined}
-            onClick={() => onRename(segment.speaker)}
-          >
-            {label || "Add speaker"}
-          </button>
-        ) : (
-          label
-        )}{" "}
-        <span>{clockTime(Math.floor(start))}</span>
-      </p>
-      {isOpen ? (
-        <ParagraphBox segment={segment} speaker={label} />
-      ) : (
-        <p>
-          {words.map((word, index) => (
-            <Fragment key={index}>
-              <span data-start={word.start}>{word.text}</span>{" "}
-            </Fragment>
-          ))}
-        </p>
-      )}
-    </li>
-  );
-});
-
-const allWords = (area: HTMLElement) =>
-  Array.from(area.querySelectorAll<HTMLElement>("[data-start]"));
-
-const wordAt = (target: EventTarget | null) =>
-  target instanceof Element ? target.closest<HTMLElement>("[data-start]") : null;
-
-/** Sorted, because people who talk at the same time have words that overlap. */
-function wordsInTime(area: HTMLElement) {
-  // The paragraph that is open for typing counts as one word.
-  const found = area.querySelectorAll<HTMLElement>("[data-start], [data-box-start]");
-  const words = Array.from(found, (element) => ({
-    element,
-    start: Number(element.dataset.start ?? element.dataset.boxStart),
-  }));
-  words.sort((a, b) => a.start - b.start);
-  return {
-    starts: words.map((word) => word.start),
-    elements: words.map((word) => word.element),
-  };
-}
-
-/** The place of a word in the text of its paragraph. */
-function caretAt(segment: Segment, word: HTMLElement) {
-  const words = Array.from(word.parentElement?.querySelectorAll("[data-start]") ?? []);
-  const before = segment.words.slice(0, words.indexOf(word));
-  return before.reduce((length, { text }) => length + text.length + 1, 0);
-}
-
 function seek(player: HTMLMediaElement, seconds: number) {
   player.currentTime = seconds;
 }
 
-function makeReachable(area: HTMLElement | null, word: HTMLElement) {
-  const before = area?.querySelectorAll("[data-start][tabindex]") ?? [];
-  for (const name of ["tabindex", "role", "aria-describedby"]) {
-    for (const other of before) other.removeAttribute(name);
-  }
-  word.setAttribute("tabindex", "0");
-  word.setAttribute("role", "button");
-  word.setAttribute("aria-describedby", "word-keys");
-  const row = word.closest("li");
-  if (row) makeSpeakerReachable(area, row);
+/** Not with a class: the editor would take that for a change of the text. */
+function highlight(word: Range | undefined) {
+  if (!("highlights" in CSS)) return; // older browsers show only the ball
+  if (word) CSS.highlights.set("spoken", new Highlight(word));
+  else CSS.highlights.delete("spoken");
 }
 
-/** Of the many speaker buttons, Tab reaches the one of the paragraph that the user is in. */
-function makeSpeakerReachable(area: HTMLElement | null, row: HTMLElement) {
-  const before = area?.querySelectorAll('.speaker button[tabindex="0"]') ?? [];
-  for (const other of before) other.setAttribute("tabindex", "-1");
-  row.querySelector(".speaker button")?.setAttribute("tabindex", "0");
-}
+/** The first line, if the word is broken into two. */
+const boxOf = (word: Range) => word.getClientRects()[0] ?? word.getBoundingClientRect();
 
-/** Where an arrow key leads: null at either end, undefined for any other key. */
-function neighbour(area: HTMLElement | null, word: HTMLElement, key: string) {
-  if (key === "ArrowLeft" || key === "ArrowRight") {
-    const words = area ? allWords(area) : [];
-    return words[words.indexOf(word) + (key === "ArrowLeft" ? -1 : 1)] ?? null;
-  }
-  if (key === "ArrowUp" || key === "ArrowDown") {
-    const step = key === "ArrowUp" ? "previousElementSibling" : "nextElementSibling";
-    let row = word.closest("li")?.[step];
-    while (row && !row.querySelector("[data-start]")) row = row[step];
-    return row?.querySelector<HTMLElement>("[data-start]") ?? null;
-  }
-  return undefined;
-}
-
-/** How far to scroll for a word to be well in view below the player. 0 if it is already. */
-function distanceTo(word: HTMLElement): number {
+/** The part of the window below the player. */
+function visiblePart() {
   const player = document.querySelector(".sticky-player");
   const covered = Math.max(0, player?.getBoundingClientRect().bottom ?? 0);
-  const { top, bottom } = word.getBoundingClientRect();
-  const room = window.innerHeight - covered;
-  if (top > covered + 30 && bottom < covered + room * 0.8) return 0;
-  return top - covered - room * 0.25;
+  return { covered, room: window.innerHeight - covered };
+}
+
+function isWellInView(word: Range): boolean {
+  const { covered, room } = visiblePart();
+  const { top, bottom } = boxOf(word);
+  return top > covered + 30 && bottom < covered + room * 0.8;
+}
+
+/** How far to scroll for a word to be well in view. */
+function distanceTo(word: Range): number {
+  const { covered, room } = visiblePart();
+  return boxOf(word).top - covered - room * 0.25;
 }
 
 function moveBall(
   ball: HTMLElement,
   area: HTMLElement,
-  word: HTMLElement | undefined,
-  next: HTMLElement | undefined,
+  word: Range | undefined,
+  next: Range | undefined,
   progress: number,
 ) {
   const from = word ?? next;
-  ball.hidden = !from || from instanceof HTMLTextAreaElement;
-  if (!from || ball.hidden) return;
+  ball.hidden = !from;
+  if (!from) return;
   const origin = area.getBoundingClientRect();
   const start = top(from, origin);
   const end = word && next && progress > 0 ? top(next, origin) : start;
@@ -422,7 +245,7 @@ function moveBall(
 }
 
 /** The middle of a word's upper edge, relative to the text. */
-function top(word: HTMLElement, origin: DOMRect) {
-  const { left, width, top } = word.getBoundingClientRect();
+function top(word: Range, origin: DOMRect) {
+  const { left, width, top } = boxOf(word);
   return { x: left + width / 2 - origin.left, y: top - origin.top };
 }

@@ -35,7 +35,7 @@ flowchart LR
 3. The user presses Transcribe. API creates one `transcription` for the file in state `queued`, together with its job.
 4. A worker takes the job, marks it `processing`, hands the audio copy to the ASR adapter, waits for the answer, stores the text and marks it `transcribed`. `ASR_PROVIDER` chooses between Deepgram and a free fake one.
 5. The UI shows status as it changes (polling first; server-sent events if needed). The file page plays the recording and moves a ball over the words, always from the player's own position, so the two cannot drift apart.
-6. The user corrects the text one paragraph at a time, with the recording alongside ([ADR 0006](decisions/0006-editing-transcripts.md)). Speakers can be named ([ADR 0007](decisions/0007-speakers.md)); moving a paragraph to another speaker (#31) comes next. A review state with approval and an audit trail is planned.
+6. The user corrects the whole text in one editor, with the recording alongside ([ADR 0008](decisions/0008-whole-text-editor.md)). Speakers can be named, and paragraphs can be given to another speaker ([ADR 0007](decisions/0007-speakers.md)). A review state with approval and an audit trail is planned.
 7. A finished transcript can be downloaded as text, Word or PDF. The API makes the file on request and stores nothing: one transcript of two hours takes about a second. Exports of many files at once belong in the worker.
 
 States and transitions: [job-workflow-states.md](job-workflow-states.md).

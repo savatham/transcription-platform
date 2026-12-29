@@ -43,6 +43,9 @@ class Transcription(TimestampMixin, Base):
     speaker_names: Mapped[dict[str, str]] = mapped_column(JSONB, default=dict, server_default="{}")
     # Counts the changes, so that an older browser tab cannot overwrite newer names.
     speakers_version: Mapped[int] = mapped_column(default=1, server_default="1")
+    # Counts the changes to the text. Restoring the original counts too, so that an older browser
+    # tab cannot mistake one text for another.
+    text_version: Mapped[int] = mapped_column(default=0, server_default="0")
 
 
 class TimedWord(TypedDict):
@@ -69,20 +72,34 @@ class TranscriptSegment(TimestampMixin, Base):
     end_seconds: Mapped[float] = mapped_column(Double)
     # Always read and changed together with their segment, so not a table of their own.
     words: Mapped[list[TimedWord]] = mapped_column(JSONB)
-    # The user's corrections. The columns above always keep what the engine heard.
+    # Where corrections were kept before `Paragraph`. No longer read; kept until that has proven
+    # itself.
     edited_text: Mapped[str | None] = mapped_column(Text)
     edited_words: Mapped[list[TimedWord] | None] = mapped_column(JSONB(none_as_null=True))
-    # Counts the changes, so that an older browser tab cannot overwrite newer text.
     version: Mapped[int] = mapped_column(default=1, server_default="1")
 
-    @property
-    def is_edited(self) -> bool:
-        return self.edited_text is not None
 
-    @property
-    def current_text(self) -> str:
-        return self.text if self.edited_text is None else self.edited_text
+class Paragraph(TimestampMixin, Base):
+    """The text as its users have corrected it. A transcript has none until its first correction.
 
-    @property
-    def current_words(self) -> list[TimedWord]:
-        return self.words if self.edited_words is None else self.edited_words
+    That copies all segments, which themselves always keep what the engine heard.
+    """
+
+    __tablename__ = "paragraphs"
+
+    transcription_id: Mapped[UUID] = mapped_column(
+        ForeignKey("transcriptions.id", ondelete="CASCADE"), primary_key=True
+    )
+    # Chosen by the browser for new ones, so it is only unique within its transcript.
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    position: Mapped[int] = mapped_column()
+    speaker: Mapped[int] = mapped_column()
+    words: Mapped[list[TimedWord]] = mapped_column(JSONB)
+    start_seconds: Mapped[float] = mapped_column(Double)
+    end_seconds: Mapped[float] = mapped_column(Double)
+    # The `text_version` of the transcript when it was last changed.
+    version: Mapped[int] = mapped_column()
+    # Kept, so that its place is known if it comes back, and other tabs can be told.
+    is_removed: Mapped[bool] = mapped_column(default=False, server_default="false")
+    # Null for copies of what the engine heard, and once that user is gone.
+    changed_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))

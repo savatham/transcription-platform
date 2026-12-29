@@ -1,182 +1,184 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import type { Editor } from "@tiptap/core";
+import { useEditor, useEditorState } from "@tiptap/react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 
-import { restoreOriginal } from "../actions";
-import { DownloadTranscript } from "./download-transcript";
-import { EditingContext, titleOf } from "./paragraph-box";
-import { RestoreButton } from "./restore-button";
-import type { Segment } from "./save-queue";
+import { loadText, restoreOriginal, saveNames, saveText } from "../actions";
+import {
+  connect,
+  createDocument,
+  createExtensions,
+  renameSpeaker,
+  speakersIn,
+  speakersToShow,
+} from "./document";
+import { DownloadMenu } from "./download-transcript";
+import { FindPanel } from "./find-panel";
+import { Headers } from "./paragraph-view";
+import { usePlayback } from "./playback";
+import { queueFor, type SaveQueue } from "./save-queue";
+import { SaveStatus } from "./save-status";
+import { SKIP_SECONDS } from "./shortcuts";
 import { SpeakerDialog } from "./speaker-dialog";
-import type { Speakers } from "./speakers";
 import { SyncedText } from "./synced-text";
-import { useEditing } from "./use-editing";
+import type { Transcription } from "./text";
+import { playOrPause, skip, Toolbar } from "./toolbar";
+
+type Props = { id: string; transcription: Transcription };
 
 /** The text of a recording: follow it, correct it and download it. */
-export function TranscriptEditor({
-  id,
-  segments: loaded,
-  speakers: loadedSpeakers,
-}: {
-  id: string;
-  segments: Segment[];
-  speakers: Speakers;
-}) {
-  const [isEditing, setIsEditing] = useState(false);
-  const [returnTo, setReturnTo] = useState<{ id: string } | null>(null);
+export function TranscriptEditor({ id, transcription }: Props) {
+  const [queue] = useState(() =>
+    queueFor(id, {
+      saveText: saveText.bind(null, id),
+      loadText: loadText.bind(null, id),
+      saveNames: saveNames.bind(null, id),
+    }),
+  );
+  useEffect(() => queue.load(transcription), [queue, transcription]);
+  const getRound = () => (queue.state.text ? queue.state.round : null);
+  const round = useSyncExternalStore(queue.subscribe, getRound, () => null);
+
+  /** Returns the message to show if it fails. */
+  const restore = async () => {
+    await queue.pause();
+    try {
+      const result = await restoreOriginal(id);
+      if ("error" in result) return result.error;
+      queue.startAgain(result.original);
+      return null;
+    } finally {
+      queue.resume();
+    }
+  };
+
+  return (
+    <>
+      {round === null ? (
+        <p>Preparing the text…</p>
+      ) : (
+        // A new editor after restoring: what was there before cannot be brought back with undo.
+        <TextEditor key={round} id={id} queue={queue} onRestore={restore} />
+      )}
+    </>
+  );
+}
+
+type TextEditorProps = { id: string; queue: SaveQueue; onRestore: () => Promise<string | null> };
+
+function TextEditor({ id, queue, onRestore }: TextEditorProps) {
   const [renaming, setRenaming] = useState<number | null>(null); // a speaker
-  const toggle = useRef<HTMLButtonElement>(null);
-  const editing = useEditing(id, loaded, loadedSpeakers);
-  const { segments, speakers, labels, box, conflict, refused, notice, isSaving } = editing;
-  const error =
-    editing.error ||
-    (refused &&
-      `${titleOf(refused.segment, labels.get(refused.segment.speaker))}: ${refused.reason}`) ||
-    "";
+  const [setup] = useState(() => {
+    const headers = new Headers(speakersToShow(queue), setRenaming);
+    const options = { extensions: createExtensions(headers), content: createDocument(queue) };
+    return { headers, options };
+  });
+  const editor = useEditor({
+    ...setup.options,
+    immediatelyRender: false, // there is no page to draw on on the server
+    shouldRerenderOnTransaction: false,
+    editorProps: {
+      attributes: { "aria-label": "Transcript", "aria-describedby": "keys", class: "turns" },
+    },
+  });
+  useEffect(() => (editor ? connect(editor, queue) : undefined), [editor, queue]);
 
-  const leave = () => {
-    if (box) setReturnTo({ id: box.id });
-    editing.close();
+  const closeWindow = () => {
+    setRenaming(null);
+    setup.headers.returnFocus();
   };
 
-  const finish = () => {
-    editing.close();
-    setIsEditing(false);
-    toggle.current?.focus();
+  if (!editor) return <p>Preparing the text…</p>;
+  return (
+    <>
+      <Tools id={id} editor={editor} queue={queue} onRestore={onRestore} />
+      <p id="keys" className="for-screen-readers">
+        Type anywhere. Your changes are saved by themselves. Esc plays and pauses. More shortcuts
+        are in the tools.
+      </p>
+      <SyncedText editor={editor} />
+      <Renaming editor={editor} queue={queue} number={renaming} onClose={closeWindow} />
+    </>
+  );
+}
+
+/** Stays in view together with the player. */
+function Tools({ id, editor, queue, onRestore }: TextEditorProps & { editor: Editor }) {
+  const { player, toolPlace } = usePlayback();
+  const [isFinding, setIsFinding] = useState(false);
+
+  const closeFind = () => {
+    setIsFinding(false);
+    editor.chain().clearSearch().focus(undefined, { scrollIntoView: false }).run();
   };
 
-  const step = (direction: "undo" | "redo") => {
-    const paragraph = document.activeElement?.closest(".transcript li");
-    if (paragraph) setReturnTo({ id: paragraph.id }); // the word with the focus may go away
-    const changed = editing[direction]();
-    if (changed) document.getElementById(changed)?.scrollIntoView({ block: "center" });
+  const openFind = () => {
+    setIsFinding(true);
+    document.getElementById("find")?.focus(); // if it was open already
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.altKey || !(event.ctrlKey || event.metaKey)) return;
-    if (event.target instanceof HTMLInputElement) return; // the file's name has its own undo
-    if (document.querySelector("dialog[open]")) return;
+    if (event.isComposing || event.altKey || document.querySelector("dialog[open]")) return;
+    const { target } = event;
+    const isInTools = target instanceof Element && target.closest(".editor-tools") !== null;
+    if (target instanceof HTMLInputElement && !isInTools) return; // the file's name
+    const isCommand = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
-    if (key !== "z" && key !== "y") return;
-    event.preventDefault(); // the browser's own undo knows only the open paragraph
-    step(key === "y" || event.shiftKey ? "redo" : "undo");
+    if (key === "escape" && !isCommand) {
+      if (isFinding) closeFind();
+      else playOrPause(player);
+    } else if (isCommand && (key === "f" || key === "h")) openFind();
+    else if (isCommand && key === ",") skip(player, -SKIP_SECONDS);
+    else if (isCommand && key === ".") skip(player, SKIP_SECONDS);
+    else return;
+    event.preventDefault();
   };
-
   const latestOnKeyDown = useRef(onKeyDown);
   useEffect(() => {
     latestOnKeyDown.current = onKeyDown;
   });
   useEffect(() => {
-    if (!isEditing) return;
     // Everywhere on the page, because the focus may be nowhere after a click beside the text.
     const listen = (event: KeyboardEvent) => latestOnKeyDown.current(event);
     window.addEventListener("keydown", listen);
     return () => window.removeEventListener("keydown", listen);
-  }, [isEditing]);
+  }, []);
 
-  const restore = () => editing.replaceAll(() => restoreOriginal(id));
-
-  return (
-    <div className="stack">
-      <DownloadTranscript id={id} saveFirst={editing.saveNow} />
-      <div>
-        <button
-          ref={toggle}
-          type="button"
-          className="button secondary"
-          aria-pressed={isEditing}
-          onClick={() => (isEditing ? finish() : setIsEditing(true))}
-        >
-          Edit
-        </button>
-      </div>
-      <EditingContext value={{ box, type: editing.type, leave }}>
-        <SyncedText
-          segments={segments}
-          labels={labels}
-          onRename={setRenaming}
-          isEditing={isEditing}
-          openId={box?.id ?? null}
-          returnTo={returnTo}
-          onOpen={(segment, caret) => {
-            setReturnTo(null);
-            editing.open(segment, caret);
-          }}
-        />
-      </EditingContext>
-      <SpeakerDialog
-        number={renaming}
-        speakers={speakers}
-        onRename={editing.rename}
-        onClose={() => setRenaming(null)}
-      />
-      {(isEditing || isSaving || notice) && (
-        <div className="edit-bar" role="group" aria-label="Editing">
-          {conflict && (
-            <div className="conflict" role="alert">
-              <p>
-                <strong>This paragraph was changed in another tab.</strong> Which text do you want
-                to keep?
-              </p>
-              <blockquote>{conflict.mine || "(empty)"}</blockquote>
-              <button type="button" className="button" onClick={() => editing.resolve("mine")}>
-                Keep my text
-              </button>
-              <blockquote>{conflict.newer || "(empty)"}</blockquote>
-              <button
-                type="button"
-                className="button secondary"
-                onClick={() => editing.resolve("newer")}
-              >
-                Keep the other text
-              </button>
-            </div>
-          )}
-          <div className="choices">
-            {isEditing && (
-              <>
-                <button
-                  type="button"
-                  className="button secondary"
-                  aria-disabled={!editing.canUndo}
-                  onClick={() => step("undo")}
-                >
-                  Undo
-                </button>
-                <button
-                  type="button"
-                  className="button secondary"
-                  aria-disabled={!editing.canRedo}
-                  onClick={() => step("redo")}
-                >
-                  Redo
-                </button>
-                <RestoreButton
-                  isEdited={
-                    isSaving ||
-                    segments.some((segment) => segment.is_edited) ||
-                    speakers.items.some((speaker) => speaker.name !== null)
-                  }
-                  action={restore}
-                />
-                <button type="button" className="button" onClick={finish}>
-                  Done
-                </button>
-              </>
-            )}
-            <span role="status" className={conflict || error || notice ? "error" : "hint"}>
-              {describe(isSaving, conflict !== null, error, notice)}
-            </span>
-          </div>
-        </div>
-      )}
+  const tools = (
+    <div className="editor-tools">
+      <Toolbar editor={editor} player={player} onFind={openFind} />
+      <SaveStatus queue={queue} editor={editor} onRestore={onRestore} />
+      <DownloadMenu id={id} saveFirst={() => queue.flush()} hasRecording={player !== null} />
+      {isFinding && <FindPanel editor={editor} onClose={closeFind} />}
     </div>
   );
+  return toolPlace ? createPortal(tools, toolPlace) : tools;
 }
 
-function describe(isSaving: boolean, hasConflict: boolean, error: string, notice: string) {
-  if (hasConflict) return "Not saved";
-  if (error) return `Not saved. ${error}`;
-  if (isSaving) return "Saving…";
-  return notice || "Saved";
+type RenamingProps = {
+  editor: Editor;
+  queue: SaveQueue;
+  number: number | null;
+  onClose: () => void;
+};
+
+function Renaming({ editor, queue, number, onClose }: RenamingProps) {
+  const items = useEditorState({ editor, selector: ({ editor }) => speakersIn(editor.state.doc) });
+  const rename = (number: number, seen: string | null, name: string | null) => {
+    if (name === seen) return;
+    const current = speakersIn(editor.state.doc).find((speaker) => speaker.number === number);
+    if ((current?.name ?? null) === seen) renameSpeaker(editor, number, seen, name);
+    // Somebody else has renamed them while the window was open. The queue explains that.
+    else queue.rename(number, seen, name);
+  };
+  return (
+    <SpeakerDialog
+      number={number}
+      speakers={{ version: 0, items }}
+      onRename={rename}
+      onClose={onClose}
+    />
+  );
 }

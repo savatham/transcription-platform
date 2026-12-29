@@ -283,7 +283,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/files/{file_id}/transcription/segments/{segment_id}": {
+    "/api/v1/files/{file_id}/transcription/segments": {
         parameters: {
             query?: never;
             header?: never;
@@ -292,10 +292,10 @@ export interface paths {
         };
         get?: never;
         /**
-         * Correct the text of one paragraph. Safe to repeat
-         * @description Unchanged words keep their times. New words share the time between them.
+         * Correct, add and remove paragraphs, all or none of them. Safe to repeat
+         * @description Refused if one of them was changed since `version`. Words without a time share the time between the words around them.
          */
-        put: operations["change_segment_api_v1_files__file_id__transcription_segments__segment_id__put"];
+        put: operations["change_text_api_v1_files__file_id__transcription_segments_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -506,17 +506,43 @@ export interface components {
         /** SegmentChange */
         SegmentChange: {
             /**
-             * Text
-             * @description Empty to leave it out
+             * Id
+             * Format: uuid
+             * @description Chosen by the client for a new paragraph
              */
-            text: string;
+            id: string;
             /**
              * Version
-             * @description The version that was changed
+             * @description The version that was changed. Null for a new paragraph
              */
+            version: number | null;
+            /**
+             * After
+             * @description The paragraph before it, for one that is new or comes back
+             */
+            after?: string | null;
+            /** Speaker */
+            speaker: number;
+            /**
+             * Words
+             * @description Empty to leave the paragraph out
+             */
+            words: components["schemas"]["WordChange"][];
+        };
+        /** SegmentRemoval */
+        SegmentRemoval: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Version */
             version: number;
         };
-        /** SegmentResponse */
+        /**
+         * SegmentResponse
+         * @description A paragraph, as it was corrected.
+         */
         SegmentResponse: {
             /**
              * Id
@@ -528,11 +554,6 @@ export interface components {
              * @description Send it along when saving a change
              */
             version: number;
-            /**
-             * Is Edited
-             * @description Differs from what the engine heard
-             */
-            is_edited: boolean;
             /**
              * Speaker
              * @description 1, 2, 3 in the order they first speak
@@ -595,6 +616,31 @@ export interface components {
              */
             items: components["schemas"]["SpeakerResponse"][];
         };
+        /** TextChange */
+        TextChange: {
+            /**
+             * Changed
+             * @description In the order of the text
+             */
+            changed: components["schemas"]["SegmentChange"][];
+            /** Removed */
+            removed: components["schemas"]["SegmentRemoval"][];
+        };
+        /** TextChangeResponse */
+        TextChangeResponse: {
+            /**
+             * Text Version
+             * @description Grows with every change to the text
+             */
+            text_version: number;
+            /**
+             * Changed
+             * @description With their new versions and all word times
+             */
+            changed: components["schemas"]["SegmentResponse"][];
+            /** Removed */
+            removed: components["schemas"]["SegmentRemoval"][];
+        };
         /** TranscriptionResponse */
         TranscriptionResponse: {
             /**
@@ -617,7 +663,17 @@ export interface components {
              * @description Made up by the test engine
              */
             is_test: boolean;
+            /**
+             * Is Edited
+             * @description The original text or speakers can be restored
+             */
+            is_edited: boolean;
             speakers: components["schemas"]["SpeakersResponse"];
+            /**
+             * Text Version
+             * @description Grows with every change to the text
+             */
+            text_version: number;
             /**
              * Segments
              * @description Empty until transcribed
@@ -700,6 +756,18 @@ export interface components {
              * Format: uuid
              */
             verification_id: string;
+        };
+        /** WordChange */
+        WordChange: {
+            /** Text */
+            text: string;
+            /**
+             * Start
+             * @description Null for a word that was added
+             */
+            start?: number | null;
+            /** End */
+            end?: number | null;
         };
         /** WordResponse */
         WordResponse: {
@@ -1356,19 +1424,18 @@ export interface operations {
             };
         };
     };
-    change_segment_api_v1_files__file_id__transcription_segments__segment_id__put: {
+    change_text_api_v1_files__file_id__transcription_segments_put: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 file_id: string;
-                segment_id: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SegmentChange"];
+                "application/json": components["schemas"]["TextChange"];
             };
         };
         responses: {
@@ -1378,7 +1445,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SegmentResponse"];
+                    "application/json": components["schemas"]["TextChangeResponse"];
                 };
             };
             /** @description Any error */

@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import { signUpAsNewUser } from "./accounts";
 import { choose, wav } from "./recordings";
+import { paragraph, speakerName } from "./transcripts";
 
 // docker-compose.e2e.yml lowers the limits to 1 MB and 60 seconds.
 
@@ -211,8 +212,9 @@ test("a user transcribes two files and reads both", async ({ page, request }) =>
     await page.getByRole("link", { name }).click();
     const transcript = page.getByRole("region", { name: "Transcript" });
     await expect(transcript).toContainText("Test transcript.");
-    await expect(transcript.getByRole("listitem").first()).toContainText("Speaker 1 0:00");
-    await expect(transcript.getByRole("listitem").nth(1)).toContainText("Speaker 2");
+    await expect(paragraph(page, 0)).toContainText("0:00");
+    await expect(speakerName(page, 0)).toHaveText("Speaker 1");
+    await expect(speakerName(page, 1)).toHaveText("Speaker 2");
     await expect(transcript).toContainText("This is a test transcript, not what was really said.");
     await page.getByRole("link", { name: "All files" }).click();
   }

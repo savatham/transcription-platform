@@ -19,15 +19,17 @@ In build order. The details live in the GitHub issues; make changes there, not h
 | [#31](https://github.com/savatham/transcription-platform/issues/31) | Show who is speaking | M | #27, #30 |
 | [#32](https://github.com/savatham/transcription-platform/issues/32) | Download transcripts | M | #31 |
 | [#33](https://github.com/savatham/transcription-platform/issues/33) | Buy transcription minutes with Stripe (test payments) | M | #20 |
-| [#34](https://github.com/savatham/transcription-platform/issues/34) | Use minutes when transcribing | M | #33, #28, #21 |
+| [#34](https://github.com/savatham/transcription-platform/issues/34) | Use minutes when transcribing | M | #21 |
 | [#35](https://github.com/savatham/transcription-platform/issues/35) | Delete files and transcripts | S | #34 |
+| [#58](https://github.com/savatham/transcription-platform/issues/58) | Add minutes with a test payment | S | #34 |
+| [#59](https://github.com/savatham/transcription-platform/issues/59) | Put the app online for a demo | M | #34, #58, #56 |
 
 ## Milestones
 - **Sign-in:** #19 to #22
 - **Upload:** #23 to #25
 - **Transcription:** #26 to #28
 - **Editor and downloads:** #29 to #32
-- **Payments and clean-up:** #33 to #35
+- **Payments and clean-up:** #33 to #35, #58
 
 A first complete demo (sign in, upload, transcribe with the test engine, bouncing ball) needs only #19, #20, #23, #25, #26 and #29.
 
@@ -37,7 +39,7 @@ A first complete demo (sign in, upload, transcribe with the test engine, bouncin
 | `MAX_UPLOAD_BYTES` | 2 GB for each file |
 | `MAX_AUDIO_DURATION_SECONDS` | 7200 (2 hours) for each file |
 | `MAX_FILES_PER_UPLOAD` | 20 (proposed) |
-| `FREE_TRIAL_MINUTES` | 30, once per account |
+| `FREE_TRIAL_MINUTES` | 10, once per account |
 | `DEEPGRAM_LANGUAGE` | `en` |
 | `MEDIA_RETENTION_DAYS` | Not set: nothing is deleted automatically |
 
