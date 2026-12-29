@@ -21,7 +21,7 @@ from app.modules.jobs.models import Job
 from app.modules.jobs.service import MAXIMUM_ATTEMPTS, Handler, StopWorker, run_next
 from app.modules.media.models import FileStatus, MediaFile
 from app.modules.transcripts import repository, service, transcribing
-from app.modules.transcripts.models import Transcription, TranscriptSegment
+from app.modules.transcripts.models import Paragraph, Transcription, TranscriptSegment
 from app.workers.main import create_handlers
 from tests.integration.conftest import SignedIn
 from tests.integration.uploads import start
@@ -112,13 +112,12 @@ def test_a_transcript_can_be_read_once_it_is_done(
     assert work(database, storage, asr)
     assert seen == ["processing"]
     done = browser.get(url(id)).json()
-    assert (done["status"], done["is_test"]) == ("transcribed", False)
+    assert (done["status"], done["is_test"], done["is_edited"]) == ("transcribed", False, False)
     ids = [segment.pop("id") for segment in done["segments"]]
     assert len(set(ids)) == 2
     assert done["segments"] == [
         {
-            "version": 1,
-            "is_edited": False,
+            "version": 0,
             "speaker": 1,
             "text": "Hello there.",
             "start_seconds": 0.5,
@@ -129,8 +128,7 @@ def test_a_transcript_can_be_read_once_it_is_done(
             ],
         },
         {
-            "version": 1,
-            "is_edited": False,
+            "version": 0,
             "speaker": 2,
             "text": "Hi!",
             "start_seconds": 2.0,
@@ -321,13 +319,12 @@ def test_another_users_transcript_does_not_exist(
     owner.post(url(id))
     work(database, storage, ScriptedEngine())
 
-    segment = owner.get(url(id)).json()["segments"][0]["id"]
-    change = {"text": "Mine", "names": {"1": "Mine"}, "version": 1}
+    change = {"changed": [], "removed": [], "names": {"1": "Mine"}, "version": 1}
     for method, rest in (
         ("GET", ""),
         ("POST", ""),
         ("GET", "/document?format=txt"),
-        ("PUT", f"/segments/{segment}"),
+        ("PUT", "/segments"),
         ("PUT", "/speakers"),
         ("DELETE", "/edits"),
     ):
@@ -387,73 +384,182 @@ def transcribed(
     return address
 
 
-def change(browser: TestClient, address: str, text: str, version: int) -> Any:
-    """Correct the first paragraph."""
-    id = browser.get(address).json()["segments"][0]["id"]
-    return browser.put(f"{address}/segments/{id}", json={"text": text, "version": version})
+def said(text: str) -> list[dict[str, object]]:
+    return [{"text": word} for word in text.split()]
 
 
-def test_a_paragraph_can_be_corrected_and_restored(browser: TestClient, transcribed: str) -> None:
-    original = browser.get(transcribed).json()["segments"]
+def paragraphs(browser: TestClient, address: str) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = browser.get(address).json()["segments"]
+    return found
 
-    saved = change(browser, transcribed, "  Hello \n everyone.\x00 ", 1)
+
+def texts(browser: TestClient, address: str) -> list[str]:
+    return [paragraph["text"] for paragraph in paragraphs(browser, address)]
+
+
+def save(
+    browser: TestClient,
+    address: str,
+    changed: list[dict[str, Any]],
+    removed: list[dict[str, Any]] | None = None,
+) -> Any:
+    keys = ("id", "version", "after", "speaker", "words")
+    body = [{key: item[key] for key in keys if key in item} for item in changed]
+    gone = [{"id": item["id"], "version": item["version"]} for item in removed or []]
+    return browser.put(f"{address}/segments", json={"changed": body, "removed": gone})
+
+
+def correct(browser: TestClient, address: str, text: str, version: int) -> Any:
+    """Type a new text into the first paragraph."""
+    first = paragraphs(browser, address)[0]
+    return save(browser, address, [{**first, "version": version, "words": said(text)}])
+
+
+def code(answer: Any) -> tuple[int, str]:
+    return answer.status_code, answer.json()["error"]["code"]
+
+
+def test_the_text_can_be_corrected_and_restored(browser: TestClient, transcribed: str) -> None:
+    first, second = original = paragraphs(browser, transcribed)
+
+    words = [first["words"][0], {"text": " every\x00one. "}]
+    saved = save(browser, transcribed, [{**first, "words": words}])
 
     assert saved.status_code == 200
-    assert saved.json() == {
-        **original[0],
-        "version": 2,
-        "is_edited": True,
+    corrected = {
+        **first,
+        "version": 1,
         "text": "Hello everyone.",
         "words": [
             {"text": "Hello", "start": 0.5, "end": 1.0},
             {"text": "everyone.", "start": 1.0, "end": 1.5},
         ],
     }
-    assert browser.get(transcribed).json()["segments"] == [saved.json(), original[1]]
+    assert saved.json() == {"text_version": 1, "changed": [corrected], "removed": []}
+    assert paragraphs(browser, transcribed) == [corrected, second]
+    assert browser.get(transcribed).json()["is_edited"]
     document = browser.get(f"{transcribed}/document", params={"format": "txt"}).text
     assert "Hello everyone." in document
     assert "there" not in document
 
     assert [browser.delete(f"{transcribed}/edits").status_code for _ in range(2)] == [204, 204]
-    restored = browser.get(transcribed).json()["segments"]
-    assert restored == [{**original[0], "version": 3}, original[1]]
+    assert paragraphs(browser, transcribed) == [{**item, "version": 2} for item in original]
+    restored = browser.get(transcribed).json()
+    assert (restored["is_edited"], restored["text_version"]) == (False, 2)
+
+
+def test_a_paragraph_can_be_split_and_joined_again(browser: TestClient, transcribed: str) -> None:
+    first, second = paragraphs(browser, transcribed)
+    hello, there = first["words"]
+    new = {"id": str(uuid4()), "version": None, "after": first["id"], "speaker": 3}
+
+    split = save(browser, transcribed, [{**first, "words": [hello]}, {**new, "words": [there]}])
+
+    assert split.status_code == 200
+    one, two, three = paragraphs(browser, transcribed)
+    assert (one["words"], one["end_seconds"]) == ([hello], 1.0)
+    assert (two["id"], two["speaker"], two["words"]) == (new["id"], 3, [there])
+    assert (two["start_seconds"], two["end_seconds"]) == (1.0, 1.5)
+    assert three == second
+    speakers = browser.get(transcribed).json()["speakers"]["items"]
+    assert [speaker["number"] for speaker in speakers] == [1, 2, 3]
+
+    joined = save(browser, transcribed, [{**one, "words": [hello, there]}], [two])
+
+    assert joined.json()["removed"] == [{"id": two["id"], "version": 2}]
+    assert texts(browser, transcribed) == ["Hello there.", "Hi!"]
+
+    # Undo in the browser brings the same paragraph back.
+    again = {**new, "version": 2, "words": [there]}
+    assert save(browser, transcribed, [{**one, "version": 2}, again]).status_code == 200
+    assert texts(browser, transcribed) == ["Hello", "there.", "Hi!"]
+
+
+def test_new_paragraphs_go_where_they_were_added(browser: TestClient, transcribed: str) -> None:
+    ids = [str(uuid4()) for _ in range(3)]
+    afters = [None, ids[0], paragraphs(browser, transcribed)[1]["id"]]
+    added = [
+        {"id": id, "version": None, "after": after, "speaker": 1, "words": said(f"New {number}.")}
+        for number, (id, after) in enumerate(zip(ids, afters, strict=True))
+    ]
+
+    assert save(browser, transcribed, added).status_code == 200
+
+    assert texts(browser, transcribed) == ["New 0.", "New 1.", "Hello there.", "Hi!", "New 2."]
+    for paragraph in paragraphs(browser, transcribed):
+        assert 0 <= paragraph["start_seconds"] <= paragraph["end_seconds"]
+    lost = {**added[0], "id": str(uuid4()), "after": str(uuid4())}
+    assert code(save(browser, transcribed, [lost])) == (409, "text_changed")
 
 
 def test_an_older_tab_does_not_overwrite_newer_text(browser: TestClient, transcribed: str) -> None:
-    assert change(browser, transcribed, "Newer.", 1).json()["version"] == 2
+    first, second = paragraphs(browser, transcribed)
+    assert correct(browser, transcribed, "Newer.", 0).json()["changed"][0]["version"] == 1
 
-    older = change(browser, transcribed, "Older.", 1)
-    assert (older.status_code, older.json()["error"]["code"]) == (409, "segment_changed")
-    # The answer to the first save got lost, and the same tab sends it again.
-    again = change(browser, transcribed, "Newer.", 1)
-    assert (again.status_code, again.json()["version"]) == (200, 2)
+    assert code(correct(browser, transcribed, "Older.", 0)) == (409, "text_changed")
+    assert code(save(browser, transcribed, [], [first])) == (409, "text_changed")
+    # Nothing of a refused change is saved, not even what would have been fine.
+    both = [{**first, "words": said("Older.")}, {**second, "words": said("Fine.")}]
+    assert code(save(browser, transcribed, both)) == (409, "text_changed")
+    assert texts(browser, transcribed) == ["Newer.", "Hi!"]
+    # Another paragraph can be changed at the same time.
+    assert save(browser, transcribed, [{**second, "words": said("Fine.")}]).status_code == 200
 
+
+def test_an_older_tab_is_noticed_after_restoring(browser: TestClient, transcribed: str) -> None:
+    correct(browser, transcribed, "First.", 0)
     browser.delete(f"{transcribed}/edits")
-    assert change(browser, transcribed, "Older.", 2).status_code == 409
-    assert browser.get(transcribed).json()["segments"][0]["text"] == "Hello there."
+    assert code(correct(browser, transcribed, "Older.", 1)) == (409, "text_changed")
+
+    # Nor may a save arrive late that was meant for the text before.
+    assert code(correct(browser, transcribed, "First.", 0)) == (409, "text_changed")
+
+    assert correct(browser, transcribed, "Second.", 2).status_code == 200
+
+    assert code(correct(browser, transcribed, "Older.", 1)) == (409, "text_changed")
+    assert texts(browser, transcribed)[0] == "Second."
+
+
+def test_a_change_can_be_sent_again(browser: TestClient, transcribed: str) -> None:
+    """As when the answer to the first one got lost."""
+    first, second = paragraphs(browser, transcribed)
+    new = {"id": str(uuid4()), "version": None, "after": first["id"], "speaker": 1}
+    changed = [{**first, "words": said("Hello.")}, {**new, "words": said("There.")}]
+    answer = save(browser, transcribed, changed, [second]).json()
+
+    again = save(browser, transcribed, changed, [second])
+
+    assert (again.status_code, again.json()) == (200, answer)
+    assert texts(browser, transcribed) == ["Hello.", "There."]
+
+
+def test_half_of_a_repeated_change_is_refused(browser: TestClient, transcribed: str) -> None:
+    """Two tabs that split at the same place must not leave the second half twice."""
+    first = paragraphs(browser, transcribed)[0]
+    hello, there = first["words"]
+
+    def split() -> Any:
+        new = {"id": str(uuid4()), "version": None, "after": first["id"], "speaker": 1}
+        changed = [{**first, "words": [hello]}, {**new, "words": [there]}]
+        return save(browser, transcribed, changed)
+
+    assert split().status_code == 200
+    assert code(split()) == (409, "text_changed")
+    assert texts(browser, transcribed) == ["Hello", "there.", "Hi!"]
 
 
 def test_saving_from_two_tabs_at_once_keeps_one(browser: TestClient, transcribed: str) -> None:
     with ThreadPoolExecutor() as pool:
-        texts = [f"Text {number}." for number in range(6)]
-        answers = list(pool.map(lambda text: change(browser, transcribed, text, 1), texts))
+        ideas = [f"Text {number}." for number in range(6)]
+        answers = list(pool.map(lambda text: correct(browser, transcribed, text, 0), ideas))
 
     assert sorted(answer.status_code for answer in answers) == [200, *[409] * 5]
-
-
-def test_an_undone_change_is_no_longer_an_edit(browser: TestClient, transcribed: str) -> None:
-    change(browser, transcribed, "Hello you there.", 1)
-
-    undone = change(browser, transcribed, "Hello there.", 2).json()
-
-    assert (undone["is_edited"], undone["version"]) == (False, 3)
-    assert undone["words"][1] == {"text": "there.", "start": 1.0, "end": 1.5}
 
 
 def test_an_emptied_paragraph_is_left_out_of_the_file(
     browser: TestClient, transcribed: str
 ) -> None:
-    emptied = change(browser, transcribed, " ", 1).json()
+    emptied = correct(browser, transcribed, "", 0).json()["changed"][0]
 
     assert (emptied["text"], emptied["words"]) == ("", [])
     text = browser.get(f"{transcribed}/document", params={"format": "txt"}).text
@@ -461,8 +567,41 @@ def test_an_emptied_paragraph_is_left_out_of_the_file(
     assert "Hi!" in text
 
 
-def test_text_that_is_too_long_is_refused(browser: TestClient, transcribed: str) -> None:
-    assert change(browser, transcribed, "a" * 20_001, 1).status_code == 422
+def test_the_last_paragraph_cannot_be_removed(browser: TestClient, transcribed: str) -> None:
+    everything = paragraphs(browser, transcribed)
+
+    assert save(browser, transcribed, [], everything).status_code == 409
+
+    assert paragraphs(browser, transcribed) == everything
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        {"words": said("a" * 20_002)},
+        {"words": [{"text": "a", "start": -1, "end": 2}]},
+        {"speaker": 0},
+    ],
+)
+def test_what_makes_no_sense_is_refused(
+    browser: TestClient, transcribed: str, wrong: dict[str, object]
+) -> None:
+    first = paragraphs(browser, transcribed)[0]
+
+    assert save(browser, transcribed, [{**first, **wrong}]).status_code == 422
+
+
+def test_it_is_known_who_changed_what(
+    browser: TestClient, transcribed: str, database: Engine
+) -> None:
+    correct(browser, transcribed, "Changed.", 0)
+
+    with Session(database) as db:
+        owner = db.scalars(select(MediaFile.owner_id)).one()
+        rows = db.scalars(select(Paragraph).order_by(Paragraph.position)).all()
+        heard = db.scalars(select(TranscriptSegment).order_by(TranscriptSegment.position)).all()
+    assert [row.changed_by for row in rows] == [owner, None]
+    assert heard[0].text == "Hello there."
 
 
 def rename(browser: TestClient, address: str, names: dict[int, str | None], version: int) -> Any:
@@ -485,7 +624,8 @@ def test_a_speaker_can_be_named_and_restored(browser: TestClient, transcribed: s
         "version": 2,
         "items": [{"number": 1, "name": "Anna Berg"}, {"number": 2, "name": None}],
     }
-    assert browser.get(transcribed).json() == {**original, "speakers": saved.json()}
+    renamed = {**original, "is_edited": True, "speakers": saved.json()}
+    assert browser.get(transcribed).json() == renamed
     document = browser.get(f"{transcribed}/document", params={"format": "txt"}).text
     assert "Anna Berg  0:00\nHello there." in document
     assert "Speaker 2  0:02\nHi!" in document
@@ -535,10 +675,15 @@ def test_a_name_that_cannot_be_used_is_refused(
     assert names_in(browser, transcribed)[1] is None
 
 
-def test_an_unknown_speaker_cannot_be_named(browser: TestClient, transcribed: str) -> None:
-    answer = rename(browser, transcribed, {3: "Anna"}, 1)
+def test_a_speaker_can_be_named_before_they_have_a_paragraph(
+    browser: TestClient, transcribed: str
+) -> None:
+    """Names and text are saved separately, so the name can arrive first."""
+    assert rename(browser, transcribed, {3: "Maria"}, 1).status_code == 200
+    assert names_in(browser, transcribed) == [None, None, "Maria"]
 
-    assert (answer.status_code, answer.json()["error"]["code"]) == (404, "speaker_not_found")
+    assert rename(browser, transcribed, {3: None}, 2).status_code == 200
+    assert names_in(browser, transcribed) == [None, None]
 
 
 def test_only_checked_files_can_be_transcribed(

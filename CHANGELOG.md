@@ -6,7 +6,7 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 
 ### Added
 - Name the speakers of a transcript. The names also appear in downloads.
-- Correct a transcript: changes save by themselves, can be undone, and keep the words in time with the sound. The original text can always be restored.
+- Correct a transcript as in a word processor: type anywhere, split and join paragraphs, find and replace, and give paragraphs to another speaker. Changes save by themselves, can be undone, and keep the words in time with the sound. The original text can always be restored.
 - Download a transcript as a text, PDF or Word file, with or without speaker names and times.
 - Real transcripts from Deepgram (`ASR_PROVIDER=deepgram`), in English with speakers and word times. Recordings are kept out of the training of their models.
 - Play a transcript with a ball that bounces from word to word in time with the sound. Select a word to jump to it, change the speed, and let the text scroll along.

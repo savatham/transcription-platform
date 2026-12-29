@@ -864,14 +864,14 @@
         }
       }
     },
-    "/api/v1/files/{file_id}/transcription/segments/{segment_id}": {
+    "/api/v1/files/{file_id}/transcription/segments": {
       "put": {
         "tags": [
           "transcripts"
         ],
-        "summary": "Correct the text of one paragraph. Safe to repeat",
-        "description": "Unchanged words keep their times. New words share the time between them.",
-        "operationId": "change_segment_api_v1_files__file_id__transcription_segments__segment_id__put",
+        "summary": "Correct, add and remove paragraphs, all or none of them. Safe to repeat",
+        "description": "Refused if one of them was changed since `version`. Words without a time share the time between the words around them.",
+        "operationId": "change_text_api_v1_files__file_id__transcription_segments_put",
         "security": [
           {
             "APIKeyCookie": []
@@ -887,16 +887,6 @@
               "format": "uuid",
               "title": "File Id"
             }
-          },
-          {
-            "name": "segment_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Segment Id"
-            }
           }
         ],
         "requestBody": {
@@ -904,7 +894,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SegmentChange"
+                "$ref": "#/components/schemas/TextChange"
               }
             }
           }
@@ -915,7 +905,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SegmentResponse"
+                  "$ref": "#/components/schemas/TextChangeResponse"
                 }
               }
             }
@@ -1475,24 +1465,79 @@
       },
       "SegmentChange": {
         "properties": {
-          "text": {
+          "id": {
             "type": "string",
-            "maxLength": 20000,
-            "title": "Text",
-            "description": "Empty to leave it out"
+            "format": "uuid",
+            "title": "Id",
+            "description": "Chosen by the client for a new paragraph"
           },
           "version": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Version",
-            "description": "The version that was changed"
+            "description": "The version that was changed. Null for a new paragraph"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After",
+            "description": "The paragraph before it, for one that is new or comes back"
+          },
+          "speaker": {
+            "type": "integer",
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Speaker"
+          },
+          "words": {
+            "items": {
+              "$ref": "#/components/schemas/WordChange"
+            },
+            "type": "array",
+            "title": "Words",
+            "description": "Empty to leave the paragraph out"
           }
         },
         "type": "object",
         "required": [
-          "text",
-          "version"
+          "id",
+          "version",
+          "speaker",
+          "words"
         ],
         "title": "SegmentChange"
+      },
+      "SegmentRemoval": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "version"
+        ],
+        "title": "SegmentRemoval"
       },
       "SegmentResponse": {
         "properties": {
@@ -1505,11 +1550,6 @@
             "type": "integer",
             "title": "Version",
             "description": "Send it along when saving a change"
-          },
-          "is_edited": {
-            "type": "boolean",
-            "title": "Is Edited",
-            "description": "Differs from what the engine heard"
           },
           "speaker": {
             "type": "integer",
@@ -1540,14 +1580,14 @@
         "required": [
           "id",
           "version",
-          "is_edited",
           "speaker",
           "text",
           "start_seconds",
           "end_seconds",
           "words"
         ],
-        "title": "SegmentResponse"
+        "title": "SegmentResponse",
+        "description": "A paragraph, as it was corrected."
       },
       "SignUpConfirmation": {
         "properties": {
@@ -1651,6 +1691,64 @@
         ],
         "title": "SpeakersResponse"
       },
+      "TextChange": {
+        "properties": {
+          "changed": {
+            "items": {
+              "$ref": "#/components/schemas/SegmentChange"
+            },
+            "type": "array",
+            "maxItems": 2000,
+            "title": "Changed",
+            "description": "In the order of the text"
+          },
+          "removed": {
+            "items": {
+              "$ref": "#/components/schemas/SegmentRemoval"
+            },
+            "type": "array",
+            "maxItems": 10000,
+            "title": "Removed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "changed",
+          "removed"
+        ],
+        "title": "TextChange"
+      },
+      "TextChangeResponse": {
+        "properties": {
+          "text_version": {
+            "type": "integer",
+            "title": "Text Version",
+            "description": "Grows with every change to the text"
+          },
+          "changed": {
+            "items": {
+              "$ref": "#/components/schemas/SegmentResponse"
+            },
+            "type": "array",
+            "title": "Changed",
+            "description": "With their new versions and all word times"
+          },
+          "removed": {
+            "items": {
+              "$ref": "#/components/schemas/SegmentRemoval"
+            },
+            "type": "array",
+            "title": "Removed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text_version",
+          "changed",
+          "removed"
+        ],
+        "title": "TextChangeResponse"
+      },
       "TranscriptionResponse": {
         "properties": {
           "file_id": {
@@ -1685,8 +1783,18 @@
             "title": "Is Test",
             "description": "Made up by the test engine"
           },
+          "is_edited": {
+            "type": "boolean",
+            "title": "Is Edited",
+            "description": "The original text or speakers can be restored"
+          },
           "speakers": {
             "$ref": "#/components/schemas/SpeakersResponse"
+          },
+          "text_version": {
+            "type": "integer",
+            "title": "Text Version",
+            "description": "Grows with every change to the text"
           },
           "segments": {
             "items": {
@@ -1703,7 +1811,9 @@
           "status",
           "problem",
           "is_test",
+          "is_edited",
           "speakers",
+          "text_version",
           "segments"
         ],
         "title": "TranscriptionResponse"
@@ -1880,6 +1990,46 @@
         ],
         "title": "VerificationResponse",
         "description": "Keep this ID: it is needed, together with the code from the email, to finish."
+      },
+      "WordChange": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start",
+            "description": "Null for a word that was added"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "WordChange"
       },
       "WordResponse": {
         "properties": {

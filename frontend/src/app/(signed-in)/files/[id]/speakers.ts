@@ -17,13 +17,15 @@ export const nameOf = (speakers: Speakers, number: number) =>
 export const newest = (one: Speakers, other: Speakers | null) =>
   other && other.version > one.version ? other : one;
 
-export const withNames = (speakers: Speakers, names: Names): Speakers => ({
-  ...speakers,
-  items: speakers.items.map(({ number, name }) => ({
-    number,
-    name: names.get(number) ?? (names.has(number) ? null : name),
-  })),
-});
+/** Also with those who are not known to the API yet, because they were just added. */
+export const withNames = (speakers: Speakers, names: Names): Speakers => {
+  const all = new Map([
+    ...speakers.items.map(({ number, name }) => [number, name] as const),
+    ...names,
+  ]);
+  const items = [...all].map(([number, name]) => ({ number, name }));
+  return { ...speakers, items: items.sort((one, other) => one.number - other.number) };
+};
 
 export const automaticName = (number: number) => `Speaker ${number}`;
 

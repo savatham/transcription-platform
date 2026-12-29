@@ -4,6 +4,8 @@ import { useRef, useState, useTransition } from "react";
 
 import { UNREACHABLE } from "@/lib/api/error";
 
+import { Icon } from "./line-icon";
+
 type Props = {
   isEdited: boolean;
   /** Returns the message to show if it fails. */
@@ -29,7 +31,9 @@ export function RestoreButton({ isEdited, action }: Props) {
     <>
       <button
         type="button"
-        className="button secondary"
+        className="tool"
+        aria-label="Restore original"
+        title="Restore original"
         aria-disabled={!isEdited}
         onClick={() => {
           if (!isEdited) return;
@@ -37,7 +41,8 @@ export function RestoreButton({ isEdited, action }: Props) {
           dialog.current?.showModal();
         }}
       >
-        Restore original
+        <Icon shape="restore" />
+        Original
       </button>
       <dialog
         ref={dialog}

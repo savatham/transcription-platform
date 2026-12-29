@@ -1,8 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 
 import { UNREACHABLE } from "@/lib/api/error";
+
+import { Icon } from "./line-icon";
 
 const FORMATS = [
   { format: "txt", name: "Text" },
@@ -14,9 +16,47 @@ type Props = {
   id: string;
   /** Saves the latest corrections. False if that did not work. */
   saveFirst: () => Promise<boolean>;
+  hasRecording: boolean;
 };
 
-export function DownloadTranscript({ id, saveFirst }: Props) {
+/** A button that opens the choices. */
+export function DownloadMenu(props: Props) {
+  const menu = useRef<HTMLDetailsElement>(null);
+
+  useEffect(() => {
+    const close = (event: Event) => {
+      if (menu.current && !menu.current.contains(event.target as Node)) menu.current.open = false;
+    };
+    window.addEventListener("pointerdown", close);
+    return () => window.removeEventListener("pointerdown", close);
+  }, []);
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || !menu.current?.open) return;
+    event.stopPropagation(); // elsewhere this key plays the recording
+    menu.current.open = false;
+    menu.current.querySelector("summary")?.focus();
+  };
+
+  return (
+    <details ref={menu} className="menu" onKeyDown={onKeyDown}>
+      <summary className="tool" role="button">
+        <Icon shape="download" />
+        Download
+      </summary>
+      <div className="menu-content stack">
+        <DownloadTranscript {...props} />
+        {props.hasRecording && (
+          <a className="button secondary" href={`/files/${props.id}/download`}>
+            Download recording
+          </a>
+        )}
+      </div>
+    </details>
+  );
+}
+
+function DownloadTranscript({ id, saveFirst }: Props) {
   const [speakers, setSpeakers] = useState(true);
   const [times, setTimes] = useState(true);
   const [preparing, setPreparing] = useState("");

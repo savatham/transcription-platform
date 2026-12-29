@@ -1,77 +1,65 @@
-"""Gives corrected text its word times back."""
+"""Works out when words were said that the engine did not hear."""
 
-from difflib import SequenceMatcher
+from collections.abc import Sequence
+from itertools import groupby
+from typing import TypedDict
 
 from app.modules.transcripts.models import TimedWord
 
 # Less room than this for each added word, and the ball could not be seen on it.
 _SHORTEST_SECONDS = 0.05
 _SECONDS_BEFORE_FIRST_WORD = 0.15
-# Some 10 minutes of speech without a pause, corrected from the first word to the last.
-_MOST_COMPARISONS = 1_500 * 1_500
 
 
-def retime(original: list[TimedWord], start: float, end: float, text: str) -> list[TimedWord]:
-    """Always compares with the original words, so the same text always gets the same times.
+class SaidWord(TypedDict):
+    text: str
+    # None for words that the user added.
+    start: float | None
+    end: float | None
 
-    That is why undoing a change needs no stored times, and why many small changes cannot slowly
-    move the words away from the sound. `start` and `end` are those of the whole paragraph.
+
+def fill_times(words: Sequence[SaidWord], start: float, end: float) -> list[TimedWord]:
+    """Words with a time keep it. Added words share the pause they stand in.
+
+    A word that was split into several arrives as words with the same time, which they share.
+    `start` and `end` are used where no other word shows when something was said.
     """
-    words = text.split()
-    before, after = [_key(word["text"]) for word in original], [_key(word) for word in words]
-    # Comparing takes long if a long text differs everywhere, so skip what is equal anyway.
-    head = _count_equal(before, after)
-    tail = _count_equal(before[head:][::-1], after[head:][::-1])
-    end_before, end_after = len(before) - tail, len(after) - tail
-    first, second = before[head:end_before], after[head:end_after]
-    # The shortcut ignores frequent words, which could then lose their exact times.
-    is_huge = len(first) * len(second) > _MOST_COMPARISONS
-    matcher = SequenceMatcher(None, first, second, autojunk=is_huge)
-    result = _rename(original[:head], words[:head])
-    for _, i1, i2, j1, j2 in matcher.get_opcodes():
-        old, new = original[head + i1 : head + i2], words[head + j1 : head + j2]
-        if len(old) == len(new):
-            result += _rename(old, new)
-        elif old:
-            result += _share(new, old[0]["start"], old[-1]["end"])
-        else:
-            result += _share(new, *_room(original, head + i1, len(new), start, end))
-    return result + _rename(original[end_before:], words[end_after:])
-
-
-def _key(word: str) -> str:
-    """A word with other capitals or punctuation is still the same spoken word."""
-    return "".join(c for c in word.casefold() if c.isalnum()) or word
-
-
-def _rename(original: list[TimedWord], words: list[str]) -> list[TimedWord]:
-    return [
-        TimedWord(text=word, start=was["start"], end=was["end"])
-        for word, was in zip(words, original, strict=True)
+    # The start as well as the end: of words that are said at once, one can be longer.
+    runs = [list(run) for _, run in groupby(words, key=lambda word: (word["start"], word["end"]))]
+    known = [
+        TimedWord(text="", start=run[0]["start"], end=run[0]["end"])
+        for run in runs
+        if run[0]["start"] is not None and run[0]["end"] is not None
     ]
-
-
-def _count_equal(first: list[str], second: list[str]) -> int:
-    count = 0
-    for one, other in zip(first, second, strict=False):
-        if one != other:
-            break
-        count += 1
-    return count
+    result: list[TimedWord] = []
+    passed = 0  # how many of the known times came before
+    for run in runs:
+        texts = [word["text"] for word in run]
+        first, last = run[0]["start"], run[0]["end"]
+        if first is None or last is None:
+            result += _share(texts, *_room(known, passed, len(texts), start, end))
+            continue
+        passed += 1
+        if len(run) == 1:
+            result.append(TimedWord(text=texts[0], start=first, end=last))
+        else:
+            result += _share(texts, first, last)
+    return result
 
 
 def _room(
-    original: list[TimedWord], position: int, count: int, start: float, end: float
+    known: list[TimedWord], position: int, count: int, start: float, end: float
 ) -> tuple[float, float]:
-    """The time for words added in front of the original word at that position."""
-    before = original[position - 1] if position else None
-    after = original[position] if position < len(original) else None
+    """The time for words added in front of the known word at that position."""
+    before = known[position - 1] if position else None
+    after = known[position] if position < len(known) else None
     low = before["end"] if before else start
     high = after["start"] if after else end
     if high - low >= count * _SHORTEST_SECONDS:
         return low, high
     if before:  # no pause: overlap with the second half of the word before
-        high = max(high, before["start"])
+        if high <= before["start"]:  # the words around it were moved
+            high = before["end"]
         return (before["start"] + high) / 2, high
     return max(0.0, high - count * _SECONDS_BEFORE_FIRST_WORD), high
 

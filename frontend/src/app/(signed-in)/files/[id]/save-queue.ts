@@ -9,28 +9,47 @@ import {
   newest,
   type Speakers,
 } from "./speakers";
+import {
+  type Conflict,
+  hasChanges,
+  isSame,
+  isTooLong,
+  type Known,
+  merge,
+  nextChange,
+  type Paragraph,
+  type Segment,
+  takeTheirs,
+  type TextChange,
+  toParagraph,
+  type Transcription,
+  withKnownTimes,
+} from "./text";
 
-export type Segment = components["schemas"]["SegmentResponse"];
+type Saved = components["schemas"]["TextChangeResponse"];
 
 export type SaveResult =
-  | { segment: Segment }
-  | { newer: Segment } // changed in another tab
+  | { saved: Saved }
+  | { newer: Transcription } // changed somewhere else
   | { gone: string } // deleted, with the message to show
   | { error: string; temporary: boolean };
 
 type Api = {
-  saveText: (segmentId: string, text: string, version: number) => Promise<SaveResult>;
+  saveText: (change: TextChange) => Promise<SaveResult>;
+  /** Null if it cannot be loaded right now. */
+  loadText: () => Promise<Transcription | null>;
   saveNames: (names: Record<string, string | null>, version: number) => Promise<NamesResult>;
 };
 
 type State = {
-  /** What the API answered, which can be newer than what the page was loaded with. */
-  saved: ReadonlyMap<string, Segment>;
-  /** Texts that still have to be saved. */
-  drafts: ReadonlyMap<string, string>;
-  /** Drafts that the API does not accept, with the reason. They wait for the next change. */
-  refused: ReadonlyMap<string, string>;
-  conflict: Segment | null;
+  /** The whole text as it should be. Null until the page has loaded. */
+  text: Paragraph[] | null;
+  /** Whether some of the text still has to be saved. */
+  isUnsaved: boolean;
+  /** A paragraph that the API would not accept. */
+  tooLong: Paragraph | null;
+  /** Paragraphs for which the user has to choose. */
+  conflicts: Conflict[];
   /** What the API answered, which can be newer than what the page was loaded with. */
   speakers: Speakers | null;
   /** Names that still have to be saved. */
@@ -38,40 +57,55 @@ type State = {
   /** Why a new name was dropped. Stays until the next one. */
   notice: string;
   error: string;
+  /** Whether there is something to restore. */
+  isEdited: boolean;
+  /** Counts how often the text was replaced as a whole, so that nothing before it can be undone. */
+  round: number;
 };
 
 const NOTHING: State = {
-  saved: new Map(),
-  drafts: new Map(),
-  refused: new Map(),
-  conflict: null,
+  text: null,
+  isUnsaved: false,
+  tooLong: null,
+  conflicts: [],
   speakers: null,
   names: new Map(),
   notice: "",
   error: "",
+  isEdited: false,
+  round: 0,
 };
 
+const SAVE_AFTER_MS = 1_000;
+const SAVE_AT_LEAST_EVERY_MS = 5_000; // while the user types on and on
 const FIRST_RETRY_MS = 3_000;
 const LONGEST_RETRY_MS = 30_000;
 const TIMEOUT_MS = 20_000; // a dead connection may never report an error
+const REFUSALS_IN_A_ROW = 5;
 const FAILURE = { error: UNREACHABLE, temporary: true };
 
-/** Saves names and one paragraph after the other, and keeps trying while the connection is lost. */
+/** Saves the text and the names, and keeps trying while the connection is lost. */
 export class SaveQueue {
   state = NOTHING;
-  #versions = new Map<string, number>(); // the version that each draft is based on
-  // Texts that were sent without getting an answer. The API may have stored them all the same.
-  #unanswered = new Map<string, Set<string>>();
+  #known: Known = { version: -1, live: new Map(), removed: new Map() };
+  #newestSaved = -1; // the version after our last change
+  // Sent without an answer so far. The API may have stored it, so it is sent again, unchanged, before
+  // anything else: only then is it clear what the next change is based on.
+  #sent: { change: TextChange; text: Paragraph[] } | null = null;
+  #isBehind = false; // there are changes from somewhere else that this tab has not seen
+  #refused: Paragraph[] | null = null; // a text that the API does not accept
+  #refusals = 0;
+  #arrived: Transcription | null = null; // while something was being saved
   // For each new name, what the API may have instead without another tab being involved: the name
   // that the user saw, and those that were sent without getting an answer.
   #expectedNames = new Map<number, Set<string | null>>();
   #lostNames = 0;
-  #commitTyping: (() => void) | null = null;
   #listeners = new Set<() => void>();
   #running: Promise<void> | null = null;
   #isPaused = false;
   #isClosed = false;
-  #retry: ReturnType<typeof setTimeout> | undefined;
+  #next: ReturnType<typeof setTimeout> | undefined;
+  #saveBy: number | null = null;
   #retryAfter = FIRST_RETRY_MS;
 
   constructor(private readonly api: Api) {}
@@ -81,75 +115,66 @@ export class SaveQueue {
     return () => this.#listeners.delete(listener);
   };
 
-  /** `commit` hands over what was typed in the last moment, while the editor is on the screen. */
-  whileTyping(commit: () => void) {
-    this.#commitTyping = commit;
-    return () => {
-      commit();
-      this.#commitTyping = null;
-    };
-  }
+  hasUnsaved = () => this.state.isUnsaved || this.#sent !== null || this.state.names.size > 0;
 
-  hasUnsavedText() {
-    this.#commitTyping?.();
-    return this.#hasDrafts();
-  }
-
-  #hasDrafts() {
-    return this.state.drafts.size > 0 || this.state.names.size > 0;
-  }
-
-  /** The newest version of a paragraph that this tab knows. */
-  latest(loaded: Segment): Segment {
-    const saved = this.state.saved.get(loaded.id);
-    return saved && saved.version > loaded.version ? saved : loaded;
-  }
-
-  /** `version` is the one that the user was looking at. */
-  change(id: string, version: number, text: string) {
+  /** What the page was loaded with, which can also be older than what this tab has saved. */
+  load(loaded: Transcription) {
     if (this.#isClosed) return;
-    if (!this.state.drafts.has(id)) {
-      this.#versions.set(id, Math.max(version, this.state.saved.get(id)?.version ?? 0));
-    }
-    const drafts = new Map(this.state.drafts).set(id, text);
-    this.#update({ drafts, refused: without(this.state.refused, id) });
-    void this.flush();
+    this.#adopt(loaded.speakers);
+    if (this.#running) this.#arrived = loaded;
+    else this.#take(loaded);
   }
 
-  /** `loaded` is what the page was loaded with, and `seen` the name that the user replaces. */
-  rename(loaded: Speakers, number: number, seen: string | null, name: string | null) {
+  /** The whole text after every change in the editor. */
+  write(text: Paragraph[]) {
     if (this.#isClosed) return;
-    this.#update({ notice: "" });
-    this.#adopt(loaded);
-    const { names } = this.state;
+    this.#setText(text);
+    this.#update({ error: "" });
+    if (!this.hasUnsaved()) return;
+    const now = Date.now();
+    this.#saveBy ??= now + SAVE_AT_LEAST_EVERY_MS;
+    this.#flushAfter(Math.max(0, Math.min(SAVE_AFTER_MS, this.#saveBy - now)));
+  }
+
+  /** `seen` is the name that the user replaces. */
+  rename(number: number, seen: string | null, name: string | null) {
+    const { names, speakers } = this.state;
+    if (this.#isClosed || !speakers) return;
     if (!names.has(number)) this.#expectedNames.set(number, new Set([seen]));
-    this.#update({ names: new Map(names).set(number, name) });
-    this.#adopt(loaded); // another tab may have renamed them while the user was typing
+    this.#update({ notice: "", names: new Map(names).set(number, name), isEdited: true });
+    this.#adopt(speakers); // another tab may have renamed them while the user was typing
     void this.flush();
   }
 
   /** Saves now. False if something could not be saved. */
   async flush(): Promise<boolean> {
-    clearTimeout(this.#retry);
+    clearTimeout(this.#next);
+    this.#saveBy = null;
     const lostBefore = this.#lostNames;
-    this.#running ??= this.#saveAll().finally(() => (this.#running = null));
+    this.#running ??= this.#saveAll().finally(() => {
+      this.#running = null;
+      this.#takeArrived();
+    });
     await this.#running;
-    return !this.#hasDrafts() && this.#lostNames === lostBefore;
+    return !this.hasUnsaved() && this.#lostNames === lostBefore;
   }
 
+  /** Answers the first question. */
   resolve(keep: "mine" | "newer") {
-    const newer = this.state.conflict;
-    if (!newer) return;
-    this.#versions.set(newer.id, newer.version);
-    if (keep === "newer") this.#keepSaved(newer, this.state.drafts.get(newer.id));
-    this.#update({ conflict: null });
+    const [conflict, ...others] = this.state.conflicts;
+    const { text } = this.state;
+    if (!conflict || !text) return;
+    this.#update({ conflicts: others });
+    if (keep === "newer") {
+      this.#setText(takeTheirs(text, conflict, [...this.#known.live.keys()]));
+    }
     void this.flush();
   }
 
   /** Sends nothing more until `resume`, and waits for what is on its way. */
   async pause() {
     this.#isPaused = true;
-    clearTimeout(this.#retry);
+    clearTimeout(this.#next);
     await this.#running;
   }
 
@@ -158,57 +183,160 @@ export class SaveQueue {
     void this.flush();
   }
 
-  /** Forgets what is not saved. */
-  discard() {
-    clearTimeout(this.#retry);
-    this.#unanswered.clear();
-    this.#expectedNames.clear();
-    const { saved, speakers } = this.state;
-    this.#update({ ...NOTHING, saved, speakers });
+  /** Starts again from this text and forgets what is not saved. Only while paused. */
+  startAgain(loaded: Transcription) {
+    if (this.#isClosed) return;
+    this.#forget();
+    this.#update({ ...NOTHING, round: this.state.round + 1, speakers: loaded.speakers });
+    this.#take(loaded);
   }
 
-  /** For good, because the user or the file is gone. */
+  /** For good, because the user or the file is gone. The text stays on the screen. */
   close() {
     this.#isClosed = true;
-    this.discard();
+    this.#forget();
+    const { text, speakers, round } = this.state;
+    this.#update({ ...NOTHING, text, speakers, round });
+  }
+
+  #forget() {
+    clearTimeout(this.#next);
+    this.#known = { version: -1, live: new Map(), removed: new Map() };
+    this.#newestSaved = -1;
+    this.#sent = null;
+    this.#isBehind = false;
+    this.#expectedNames.clear();
+    this.#refused = null;
+    this.#arrived = null;
   }
 
   async #saveAll() {
     while (!this.#isPaused && !this.#isClosed) {
-      // After a conflict, the user has to choose first.
-      const draft =
-        !this.state.conflict && [...this.state.drafts].find(([id]) => !this.state.refused.has(id));
-      if (!draft) {
-        if (this.state.names.size === 0 || !(await this.#saveNames())) return;
-        continue;
-      }
-      const [id, text] = draft;
-      const result = await inTime(this.api.saveText(id, text, this.#versions.get(id) ?? 0));
-      if ("segment" in result) {
-        this.#versions.set(id, result.segment.version);
-        this.#keepSaved(result.segment, text);
-        this.#retryAfter = FIRST_RETRY_MS;
-      } else if (!this.state.drafts.has(id)) {
-        continue; // discarded meanwhile
-      } else if ("newer" in result) {
-        if (this.#unanswered.get(id)?.has(result.newer.text)) {
-          // Not another tab: this is our own text, whose answer got lost.
-          this.#versions.set(id, result.newer.version);
-          this.#keepSaved(result.newer, result.newer.text);
-        } else {
-          this.#update({ conflict: result.newer });
-        }
-      } else if ("gone" in result) {
-        this.close();
-        this.#update({ error: result.gone });
-      } else if (!result.temporary) {
-        this.#update({ refused: new Map(this.state.refused).set(id, result.error) });
-      } else {
-        this.#unanswered.set(id, new Set(this.#unanswered.get(id)).add(text));
-        this.#retryLater(result.error);
-        return;
-      }
+      this.#takeArrived();
+      this.#sent ??= this.#nextChange();
+      if (this.#sent) {
+        if (!(await this.#saveText(this.#sent))) return;
+      } else if (this.#isBehind) await this.#catchUp();
+      else if (this.state.names.size === 0 || !(await this.#saveNames())) return;
     }
+  }
+
+  #nextChange() {
+    const { text, conflicts } = this.state;
+    // After a conflict, the user has to choose first.
+    if (!text || conflicts.length > 0 || text === this.#refused) return null;
+    const change = nextChange(this.#known, text);
+    return change && { change, text };
+  }
+
+  async #catchUp() {
+    this.#isBehind = false; // the next change finds out again if this does not work
+    const newer = await inTime(this.api.loadText());
+    if (this.#isClosed || !newer || "error" in newer) return;
+    this.#adopt(newer.speakers);
+    this.#take(newer);
+  }
+
+  /** False if it has to wait. */
+  async #saveText({ change, text }: { change: TextChange; text: Paragraph[] }): Promise<boolean> {
+    const result = await inTime(this.api.saveText(change));
+    if (this.#isClosed) return false;
+    if ("saved" in result) {
+      this.#refusals = 0;
+      this.#retryAfter = FIRST_RETRY_MS;
+      this.#sent = null;
+      this.#remember(change, result.saved);
+      this.#update({ error: "", isEdited: true });
+    } else if ("gone" in result) {
+      this.close();
+      this.#update({ error: result.gone });
+    } else if ("newer" in result) {
+      this.#adopt(result.newer.speakers);
+      this.#merge(result.newer);
+      this.#sent = null;
+      this.#update({ error: "" });
+      this.#refusals += 1;
+      if (this.#refusals % REFUSALS_IN_A_ROW === 0) {
+        this.#retryLater(UNREACHABLE);
+        return false;
+      }
+    } else if (!result.temporary) {
+      this.#sent = null;
+      this.#refused = text;
+      this.#update({ error: result.error });
+    } else {
+      this.#retryLater(result.error);
+      return false;
+    }
+    return true;
+  }
+
+  #remember(change: TextChange, saved: Saved) {
+    const live = new Map(this.#known.live);
+    const removed = new Map(this.#known.removed);
+    saved.changed.forEach((segment, index) => {
+      // Our own words, in case the API writes one differently: it would be sent again and again.
+      const { words } = change.changed[index];
+      const isAligned = words.length === segment.words.length;
+      const own = words.map((word, index) => ({
+        text: word.text,
+        start: isAligned ? segment.words[index].start : (word.start ?? segment.start_seconds),
+        end: isAligned ? segment.words[index].end : (word.end ?? segment.end_seconds),
+      }));
+      live.set(segment.id, { ...segment, words: own });
+      removed.delete(segment.id);
+    });
+    for (const { id } of change.removed) live.delete(id);
+    for (const { id, version } of saved.removed) removed.set(id, version);
+    this.#newestSaved = saved.text_version;
+    // Any other number means that there are changes from somewhere else in between.
+    const isNext = saved.text_version === this.#known.version + 1;
+    this.#isBehind = saved.text_version > this.#known.version + 1;
+    const version = isNext ? saved.text_version : this.#known.version;
+    this.#known = { version, live, removed };
+    this.#setText(this.state.text ?? []);
+  }
+
+  #takeArrived() {
+    const arrived = this.#arrived;
+    this.#arrived = null;
+    if (arrived && !this.#isClosed) this.#take(arrived);
+  }
+
+  #take(loaded: Transcription) {
+    const { text_version: version } = loaded;
+    if (!this.state.text) {
+      this.#know(loaded);
+      this.#setText(loaded.segments.map(toParagraph));
+    } else if (version > this.#known.version && version >= this.#newestSaved) {
+      this.#merge(loaded);
+    }
+    this.#update({ isEdited: this.state.isEdited || loaded.is_edited });
+  }
+
+  #know({ text_version: version, segments }: Transcription) {
+    const live = new Map(segments.map((segment) => [segment.id, segment]));
+    this.#known = { version, live, removed: new Map() };
+  }
+
+  #merge(newer: Transcription) {
+    const { changed = [], removed = [] } = this.#sent?.change ?? {};
+    const isOurs = (id: string, theirs: Segment | null) => {
+      if (!theirs) return removed.some((removal) => removal.id === id);
+      const sent = changed.find((change) => change.id === id);
+      return sent !== undefined && isSame(sent as Paragraph, theirs);
+    };
+    const { text, conflicts } = this.state;
+    const merged = merge(this.#known, text ?? [], newer.segments, conflicts, isOurs);
+    this.#know(newer);
+    this.#update({ conflicts: merged.conflicts });
+    this.#setText(merged.text);
+  }
+
+  #setText(wanted: Paragraph[]) {
+    const text = withKnownTimes(this.#known, wanted);
+    const isUnsaved = hasChanges(this.#known, text);
+    this.#update({ text, isUnsaved, tooLong: text.find(isTooLong) ?? null });
   }
 
   /** False if it has to wait. */
@@ -218,11 +346,11 @@ export class SaveQueue {
     // The API may store them without an answer reaching us.
     for (const [number, name] of sent) this.#expectedNames.get(number)?.add(name);
     const result = await inTime(this.api.saveNames(Object.fromEntries(sent), speakers.version));
+    if (this.#isClosed) return false;
     if ("gone" in result) {
       this.close();
       this.#update({ error: result.gone });
     } else if ("error" in result && result.temporary) {
-      if (this.state.names.size === 0) return true; // discarded meanwhile
       this.#retryLater(result.error);
       return false;
     } else {
@@ -265,25 +393,19 @@ export class SaveQueue {
 
   #retryLater(error: string) {
     this.#update({ error });
-    this.#retry = setTimeout(() => void this.flush(), this.#retryAfter);
+    this.#flushAfter(this.#retryAfter);
     this.#retryAfter = Math.min(2 * this.#retryAfter, LONGEST_RETRY_MS);
   }
 
-  /** The user may have typed on since `text` was sent. That stays a draft. */
-  #keepSaved(segment: Segment, text: string | undefined) {
-    this.#unanswered.delete(segment.id);
-    const { drafts, saved } = this.state;
-    this.#update({
-      saved: new Map(saved).set(segment.id, segment),
-      drafts: drafts.get(segment.id) === text ? without(drafts, segment.id) : drafts,
-      error: "",
-    });
+  #flushAfter(milliseconds: number) {
+    clearTimeout(this.#next);
+    this.#next = setTimeout(() => void this.flush(), milliseconds);
   }
 
   #update(change: Partial<State>) {
     this.state = { ...this.state, ...change };
     // Adding the same listener again changes nothing.
-    if (this.#hasDrafts()) {
+    if (this.hasUnsaved()) {
       window.addEventListener("online", this.#onOnline);
       window.addEventListener("beforeunload", this.#warn);
     } else {
@@ -309,12 +431,6 @@ async function inTime<Result>(sending: Promise<Result>): Promise<Result | typeof
   return result;
 }
 
-function without<Value>(map: ReadonlyMap<string, Value>, id: string) {
-  const others = new Map(map);
-  others.delete(id);
-  return others;
-}
-
 const queues = new Map<string, SaveQueue>();
 
 /**
@@ -330,7 +446,7 @@ export function queueFor(fileId: string, api: Api): SaveQueue {
 }
 
 export function hasUnsavedText(): boolean {
-  return [...queues.values()].some((queue) => queue.hasUnsavedText());
+  return [...queues.values()].some((queue) => queue.hasUnsaved());
 }
 
 /** False if something could not be saved. */

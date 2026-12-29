@@ -10,6 +10,7 @@ import type { components } from "@/lib/api/schema";
 import { loadFiles, loadTranscription, type PageQuery, snapshot } from "./load";
 import type { SaveResult } from "./[id]/save-queue";
 import type { NamesResult } from "./[id]/speakers";
+import type { TextChange, Transcription } from "./[id]/text";
 import { progressOf } from "./status";
 
 type Upload = components["schemas"]["UploadResponse"];
@@ -70,24 +71,19 @@ export async function startTranscription(id: string): Promise<string | null> {
   return error;
 }
 
-/** Corrects one paragraph. The page is not loaded again, because that is slow for a long text. */
-export async function saveSegment(
-  id: string,
-  segmentId: string,
-  text: string,
-  version: number,
-): Promise<SaveResult> {
+/** Saves changes to the text. The page is not loaded again, because that is slow for a long one. */
+export async function saveText(id: string, change: TextChange): Promise<SaveResult> {
   let result: SaveResult | undefined;
   const error = await errorFrom(async () => {
     const api = await getApiClient();
     const { data, error, response } = await api.PUT(
-      "/api/v1/files/{file_id}/transcription/segments/{segment_id}",
-      { params: { path: { file_id: id, segment_id: segmentId } }, body: { text, version } },
+      "/api/v1/files/{file_id}/transcription/segments",
+      { params: { path: { file_id: id } }, body: change },
     );
-    if (data) result = { segment: data };
+    if (data) result = { saved: data };
     if (!error) return;
     if (response.status === 409) {
-      const newer = (await loadTranscription(id))?.segments.find((item) => item.id === segmentId);
+      const newer = await loadTranscription(id);
       if (newer) result = { newer };
     }
     if (response.status === 404) result = { gone: error.error.message };
@@ -97,6 +93,11 @@ export async function saveSegment(
     return error;
   });
   return result ?? { error: error ?? UNREACHABLE, temporary: true };
+}
+
+/** The newest text, when it was changed somewhere else. Null if that does not work right now. */
+export async function loadText(id: string): Promise<Transcription | null> {
+  return loadTranscription(id).catch(() => null);
 }
 
 /** Names speakers. Null takes a name away. */
@@ -127,15 +128,19 @@ export async function saveNames(
   return result ?? { error: error ?? UNREACHABLE, temporary: true };
 }
 
-/** Drops all corrections and names. Returns the message to show if it fails. */
-export async function restoreOriginal(id: string): Promise<string | null> {
+/** Drops all corrections and names, and returns what is left, or the message to show. */
+export async function restoreOriginal(
+  id: string,
+): Promise<{ original: Transcription } | { error: string }> {
+  let original: Transcription | null = null;
   const error = await errorFrom(async () => {
     const api = await getApiClient();
     const params = { path: { file_id: id } };
-    return (await api.DELETE("/api/v1/files/{file_id}/transcription/edits", { params })).error;
+    const result = await api.DELETE("/api/v1/files/{file_id}/transcription/edits", { params });
+    if (!result.error) original = await loadTranscription(id);
+    return result.error;
   });
-  if (!error) revalidatePath(`/files/${id}`);
-  return error;
+  return original ? { original } : { error: error ?? UNREACHABLE };
 }
 
 export async function deleteFileAndLeave(id: string): Promise<string | null> {

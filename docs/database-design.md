@@ -20,7 +20,9 @@
 erDiagram
   USER ||--o{ MEDIA_FILE : uploads
   MEDIA_FILE ||--o| TRANSCRIPTION : "is transcribed by"
-  TRANSCRIPTION ||--o{ SEGMENT : contains
+  TRANSCRIPTION ||--o{ SEGMENT : "was heard as"
+  TRANSCRIPTION ||--o{ PARAGRAPH : "is corrected as"
+  USER |o--o{ PARAGRAPH : "changed last"
   TRANSCRIPTION ||--o{ REVIEW_EVENT : "is audited by (planned)"
   TRANSCRIPTION ||--o{ ASR_USAGE : "meters (planned)"
 
@@ -70,7 +72,8 @@ erDiagram
     text language
     float audio_seconds
     jsonb speaker_names "by speaker number, only those the user named"
-    int speakers_version "counts the changes" }
+    int speakers_version "counts the changes"
+    int text_version "counts the changes" }
   SEGMENT { uuid id PK
     uuid transcription_id FK
     int position "unique within its transcription"
@@ -79,9 +82,19 @@ erDiagram
     float start_seconds
     float end_seconds
     jsonb words "text, start and end of each word"
-    text edited_text "null unless the user corrected it"
+    text edited_text "no longer read, like the next two"
     jsonb edited_words
-    int version "counts the changes" }
+    int version }
+  PARAGRAPH { uuid transcription_id PK, FK
+    uuid id PK "chosen by the browser for new ones"
+    int position
+    int speaker
+    jsonb words "text, start and end of each word"
+    float start_seconds
+    float end_seconds
+    int version "text_version when it was last changed"
+    bool is_removed "hidden, so that undo can bring it back"
+    uuid changed_by FK "null if nobody has changed it" }
   REVIEW_EVENT { uuid id PK
     uuid transcription_id FK
     uuid actor_id FK
@@ -93,7 +106,7 @@ erDiagram
     text provider }
 ```
 
-Words are stored inside their segment because they are always read and changed together. `text` and `words` always keep what the engine heard; corrections are stored beside them ([ADR 0006](decisions/0006-editing-transcripts.md)). Speaker names belong to the whole transcript ([ADR 0007](decisions/0007-speakers.md)). The text of a deleted file is deleted by the worker within seconds; the `media_files` row follows later.
+Words are stored inside their segment because they are always read and changed together. `segments` always keep what the engine heard. The first correction copies them to `paragraphs`, which are the text from then on ([ADR 0008](decisions/0008-whole-text-editor.md)). Speaker names belong to the whole transcript ([ADR 0007](decisions/0007-speakers.md)). The text of a deleted file is deleted by the worker within seconds; the `media_files` row follows later.
 
 ## Open questions
 - Ownership model: per user, per team, or per organisation.

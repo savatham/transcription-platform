@@ -14,9 +14,12 @@ type Props = {
 
 export function Transcript({ id, title, progress, transcription }: Props) {
   const segments = transcription?.segments ?? [];
+  const hasText = progress === "transcribed" && segments.length > 0;
   return (
-    <section className="card stack" aria-labelledby="transcript">
-      <h2 id="transcript">Transcript</h2>
+    <section className={hasText ? "desk" : "card stack"} aria-labelledby="transcript">
+      <h2 id="transcript" className={hasText ? "for-screen-readers" : ""}>
+        Transcript
+      </h2>
       {progress === "ready" && <p>Turn this recording into text.</p>}
       {(progress === "queued" || progress === "processing") && (
         <p>We are working on it. The text appears here by itself, and you can leave this page.</p>
@@ -35,9 +38,7 @@ export function Transcript({ id, title, progress, transcription }: Props) {
       {progress === "transcribed" && segments.length === 0 && (
         <p>We found no speech in this recording.</p>
       )}
-      {transcription && segments.length > 0 && (
-        <TranscriptEditor id={id} segments={segments} speakers={transcription.speakers} />
-      )}
+      {transcription && hasText && <TranscriptEditor id={id} transcription={transcription} />}
     </section>
   );
 }

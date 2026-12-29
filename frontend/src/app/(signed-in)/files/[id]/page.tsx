@@ -14,7 +14,7 @@ import { DeleteButton } from "../delete-button";
 import { loadTranscription } from "../load";
 import { LocalTime } from "../local-time";
 import { isMoving, progressOf, Status } from "../status";
-import { PlaybackProvider } from "./playback";
+import { PlaybackProvider, ToolPlace } from "./playback";
 import { Player } from "./player";
 import { RenameForm } from "./rename-form";
 import { Transcript } from "./transcript";
@@ -38,6 +38,7 @@ export default async function FilePage({ params }: PageProps<"/files/[id]">) {
   const file = await getFile((await params).id);
   const transcription = file.status === "ready" ? await loadTranscription(file.id) : null;
   const progress = progressOf(file, transcription);
+  const hasText = progress === "transcribed" && (transcription?.segments.length ?? 0) > 0;
 
   return (
     <PlaybackProvider>
@@ -49,9 +50,7 @@ export default async function FilePage({ params }: PageProps<"/files/[id]">) {
         <AutoRefresh hasChanged={hasFileChanged.bind(null, file.id, progress)} />
       )}
 
-      {file.status === "ready" && (
-        <Recording id={file.id} title={file.title} stay={progress === "transcribed"} />
-      )}
+      {file.status === "ready" && <Recording id={file.id} title={file.title} stay={hasText} />}
       {file.status === "ready" && (
         <Transcript
           id={file.id}
@@ -106,10 +105,13 @@ async function Recording({ id, title, stay }: { id: string; title: string; stay:
   return (
     <section className={`card stack ${stay ? "sticky-player" : ""}`} aria-label="Recording">
       <Player title={title} initialLinks={links} getLinks={getPlayerLinks.bind(null, id)}>
-        <a className="button secondary" href={`/files/${id}/download`}>
-          Download recording
-        </a>
+        {!stay && (
+          <a className="button secondary" href={`/files/${id}/download`}>
+            Download recording
+          </a>
+        )}
       </Player>
+      {stay && <ToolPlace />}
     </section>
   );
 }

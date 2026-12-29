@@ -4,6 +4,7 @@ import { expect, type Page, test } from "@playwright/test";
 
 import { signUpAsNewUser } from "./accounts";
 import { choose, wav } from "./recordings";
+import { openDownloads } from "./transcripts";
 
 async function download(page: Page, button: string) {
   const file = page.waitForEvent("download");
@@ -27,6 +28,7 @@ test("a user downloads a transcript as text, PDF and Word", async ({ page, reque
   });
   await link.click();
 
+  await openDownloads(page);
   const text = await download(page, "Text");
   expect(text.name).toBe("Jörg.txt");
   expect(text.content.toString()).toContain("This text is made up.");
