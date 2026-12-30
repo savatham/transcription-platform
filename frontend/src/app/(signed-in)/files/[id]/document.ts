@@ -314,8 +314,17 @@ function showText({ state, view }: Editor, text: Paragraph[]) {
   const { tr, schema } = state;
   const left = new Set<string>();
   state.doc.forEach(({ attrs }) => left.add(attrs.id));
+  const wanted = new Set(text.map(({ id }) => id));
   let [position, index] = [0, 0];
   for (const paragraph of text) {
+    const there = tr.doc.maybeChild(index);
+    const isRenumbered = there && !left.has(paragraph.id) && !wanted.has(there.attrs.id);
+    if (isRenumbered && isSame(readParagraph(there), paragraph)) {
+      // Not replaced, or the cursor would jump out of it.
+      left.delete(there.attrs.id);
+      left.add(paragraph.id);
+      tr.setNodeAttribute(position, "id", paragraph.id);
+    }
     if (left.has(paragraph.id)) {
       for (let next = tr.doc.child(index); next.attrs.id !== paragraph.id;) {
         left.delete(next.attrs.id);

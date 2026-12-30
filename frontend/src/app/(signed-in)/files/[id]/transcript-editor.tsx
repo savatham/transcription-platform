@@ -5,6 +5,8 @@ import { useEditor, useEditorState } from "@tiptap/react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
+import { UNREACHABLE } from "@/lib/api/error";
+
 import { loadText, restoreOriginal, saveNames, saveText } from "../actions";
 import {
   connect,
@@ -51,7 +53,8 @@ export function TranscriptEditor({ id, transcription }: Props) {
     try {
       const result = await restoreOriginal(id);
       if ("error" in result) {
-        return `${result.error} If it was restored after all, the text will change by itself.`;
+        if (result.error !== UNREACHABLE) return result.error;
+        return `${UNREACHABLE} If it was restored after all, the text will change by itself.`;
       }
       isRestored.current = true;
       queue.startAgain(result.original);

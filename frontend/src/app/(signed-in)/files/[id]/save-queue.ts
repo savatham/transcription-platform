@@ -38,7 +38,7 @@ export type SaveResult =
 type Api = {
   saveText: (change: TextChange) => Promise<SaveResult>;
   /** Null if it cannot be loaded right now. */
-  loadText: () => Promise<Transcription | null>;
+  loadText: () => Promise<Transcription | { gone: string } | null>;
   saveNames: (names: Record<string, string | null>, version: number) => Promise<NamesResult>;
 };
 
@@ -224,7 +224,8 @@ export class SaveQueue {
   async #saveAll() {
     while (!this.#isPaused && !this.#isClosed) {
       this.#takeArrived();
-      this.#sent ??= this.#nextChange();
+      // In doubt, the next change could be based on a text that is no longer there.
+      if (!this.#isInDoubt) this.#sent ??= this.#nextChange();
       if (this.#sent) {
         if (!(await this.#saveText(this.#sent))) return;
       } else if (this.#isBehind || this.#isInDoubt) {
@@ -251,11 +252,16 @@ export class SaveQueue {
       this.#retryLater(UNREACHABLE);
       return false;
     }
-    this.#isInDoubt = false;
+    if ("gone" in newer) {
+      this.close();
+      this.#update({ error: newer.gone });
+      return false;
+    }
     this.#retryAfter = FIRST_RETRY_MS;
     this.#adopt(newer.speakers);
     this.#take(newer);
-    this.#update({ error: "" });
+    this.#isInDoubt = false;
+    if (this.state.text !== this.#refused) this.#update({ error: "" });
     return true;
   }
 
@@ -296,6 +302,10 @@ export class SaveQueue {
   #remember(change: TextChange, saved: Saved) {
     const live = new Map(this.#known.live);
     const removed = new Map(this.#known.removed);
+    const order = [...live.keys()];
+    for (const { id, after } of change.changed) {
+      if (!live.has(id)) order.splice(after ? order.indexOf(after) + 1 : 0, 0, id);
+    }
     saved.changed.forEach((segment, index) => {
       // Our own words, in case the API writes one differently: it would be sent again and again.
       const { words } = change.changed[index];
@@ -315,7 +325,11 @@ export class SaveQueue {
     const isNext = saved.text_version === this.#known.version + 1;
     this.#isBehind = saved.text_version > this.#known.version + 1;
     const version = isNext ? saved.text_version : this.#known.version;
-    this.#known = { version, live, removed };
+    const inOrder = order.flatMap((id) => {
+      const segment = live.get(id);
+      return segment ? [[id, segment] as const] : [];
+    });
+    this.#known = { version, live: new Map(inOrder), removed };
     this.#setText(this.state.text ?? []);
   }
 
@@ -327,10 +341,12 @@ export class SaveQueue {
 
   #take(loaded: Transcription) {
     const { text_version: version } = loaded;
+    // A change that was still on its way can have got the same version as the restored text.
+    const isNewer = version > this.#known.version || this.#isInDoubt;
     if (!this.state.text) {
       this.#know(loaded);
       this.#setText(loaded.segments.map(toParagraph));
-    } else if (version > this.#known.version && version >= this.#newestSaved) {
+    } else if (isNewer && version >= this.#newestSaved) {
       this.#merge(loaded);
     }
     this.#update({ isEdited: this.state.isEdited || loaded.is_edited });
