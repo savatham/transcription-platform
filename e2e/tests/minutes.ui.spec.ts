@@ -48,6 +48,7 @@ test("a user uses up the free minutes, adds more and goes on", async ({ page }) 
   await row(page, "three.wav").getByRole("link", { name: "Get more minutes" }).click();
   await expect(page.getByRole("heading", { name: "Your minutes" })).toBeVisible();
   await buy(page, 30);
+  await expect(page.getByRole("heading", { name: "Pay by card" })).toBeVisible();
   await expect(page.getByText("No real money is taken.")).toBeVisible();
   await expect(page.getByLabel("Card number")).not.toBeEditable();
   await page.getByLabel("Card that is declined").check();
@@ -104,6 +105,7 @@ test("a payment whose answer was lost is not made twice", async ({ page }) => {
   });
   await button(page, "Pay ₹249").click();
   await expect(page.getByText("We can't reach the service right now.")).toBeVisible();
+  await page.reload();
   await button(page, "Pay ₹249").click();
   await expectPaid(page);
   await expect(page.getByText("You now have 62 minutes.")).toBeVisible();

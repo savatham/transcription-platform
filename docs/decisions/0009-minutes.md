@@ -14,7 +14,7 @@ Transcribing costs us money for every minute of sound. Users get some minutes fr
 - **They are returned if there is no transcript:** after a final failure, or if the file is deleted before a worker has begun. If it is deleted later, the sound may have been sent already, and the minutes stay used.
 - **A recording is rounded up to full minutes.** Parts of a second do not count, because a file of ten minutes often measures a little more.
 - **The whole site has a daily limit** (`DAILY_TRANSCRIPTION_MINUTES`, 300), which counts all users together. Minutes that were returned count too, because a failed attempt may have cost us money all the same.
-- **A test payment stands in for a real one.** It is off unless `TEST_PAYMENTS=true`, says that no real money is involved, and never accepts card details: the payment page offers two sample cards, one of which is declined, and their details cannot be changed. The prices are examples. One account can add 120 minutes a day (`DAILY_TEST_MINUTES`). The browser chooses its ID, so sending it twice adds the minutes once.
+- **A test payment stands in for a real one.** It is off unless `TEST_PAYMENTS=true`, says that no real money is involved, and never accepts card details: the payment page offers two sample cards, one of which is declined, and their details cannot be changed. The prices are examples. One account can add 120 minutes a day (`DAILY_TEST_MINUTES`). The browser chooses its ID and keeps it in the tab until the payment has worked, so sending it twice adds the minutes once.
 
 ## Consequences
 - Real payments ([#33](https://github.com/savatham/transcription-platform/issues/33)) add another kind of entry. Test payments must then be switched off.

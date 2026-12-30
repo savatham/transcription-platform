@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 
 import { UNREACHABLE } from "@/lib/api/error";
 import type { components } from "@/lib/api/schema";
@@ -21,14 +21,16 @@ export function Checkout({ chosen, email }: Props) {
   const [error, setError] = useState("");
   const [paid, setPaid] = useState<{ reference: string; balance: number } | null>(null);
   const [pending, startTransition] = useTransition();
-  // Stays the same: if only the answer got lost, trying again must not pay twice.
-  const id = useRef("");
   const price = formatPrice(chosen.price);
 
   const pay = () => {
     if (pending) return;
-    id.current ||= crypto.randomUUID();
-    const payment = { id: id.current, minutes: chosen.minutes, card };
+    // Kept until it has worked, even if the page is reloaded: if only the answer got lost, trying
+    // again must not pay twice. Each user has their own, because a tab can change accounts.
+    const unfinished = `payment ${email} ${chosen.minutes}`;
+    const id = sessionStorage.getItem(unfinished) ?? crypto.randomUUID();
+    sessionStorage.setItem(unfinished, id);
+    const payment = { id, minutes: chosen.minutes, card };
     setError("");
     startTransition(async () => {
       const [result] = await Promise.all([
@@ -36,7 +38,8 @@ export function Checkout({ chosen, email }: Props) {
         new Promise((resolve) => setTimeout(resolve, PROCESSING_MS)),
       ]);
       if ("balance" in result) {
-        setPaid({ reference: payment.id.slice(0, 8).toUpperCase(), balance: result.balance });
+        sessionStorage.removeItem(unfinished);
+        setPaid({ reference: id.slice(0, 8).toUpperCase(), balance: result.balance });
       } else {
         setError(result.error);
       }

@@ -22,6 +22,7 @@ export function CardForm({ card, isLocked, onChoose }: Props) {
               type="radio"
               name="card"
               checked={sample.card === card}
+              aria-disabled={isLocked}
               onChange={() => !isLocked && onChoose(sample.card)}
             />
             <span>{sample.label}</span>
