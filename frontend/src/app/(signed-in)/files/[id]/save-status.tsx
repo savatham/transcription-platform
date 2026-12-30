@@ -22,7 +22,7 @@ function useQueue<Part>(queue: SaveQueue, select: (state: SaveQueue["state"]) =>
 
 /** Whether everything is saved, and what to decide or repair if not. */
 export function SaveStatus({ queue, editor, onRestore }: Props) {
-  const [conflict] = useQueue(queue, ({ conflicts }) => conflicts);
+  const conflict = useQueue(queue, ({ conflicts }) => conflicts.at(0));
   const mine = useQueue(queue, ({ text }) =>
     (text ?? [])
       .filter(({ id }) => conflict?.mine.includes(id))

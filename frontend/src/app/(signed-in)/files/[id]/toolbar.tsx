@@ -1,6 +1,6 @@
 import type { Editor } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
-import { useCallback, useSyncExternalStore } from "react";
+import { type MouseEvent, useCallback, useSyncExternalStore } from "react";
 
 import { SKIP_SECONDS } from "./shortcuts";
 import { ShortcutsButton } from "./shortcuts-button";
@@ -50,18 +50,21 @@ export function Toolbar({ editor, player, onFind }: Props) {
             name={`Back ${SKIP_SECONDS} s`}
             keys="Ctrl+,"
             shape="back"
+            onMouseDown={keepFocus}
             onClick={() => skip(player, -SKIP_SECONDS)}
           />
           <Tool
             name={isPlaying ? "Pause" : "Play"}
             keys="Esc"
             shape={isPlaying ? "pause" : "play"}
+            onMouseDown={keepFocus}
             onClick={() => playOrPause(player)}
           />
           <Tool
             name={`Forward ${SKIP_SECONDS} s`}
             keys="Ctrl+."
             shape="forward"
+            onMouseDown={keepFocus}
             onClick={() => skip(player, SKIP_SECONDS)}
           />
           <span className="divider" />
@@ -85,6 +88,9 @@ function useIsPlaying(player: HTMLMediaElement | null) {
   );
   return useSyncExternalStore(subscribe, () => player !== null && !player.paused);
 }
+
+/** So that the user can go on typing after a click. */
+const keepFocus = (event: MouseEvent) => event.preventDefault();
 
 export function skip(player: HTMLMediaElement | null, seconds: number) {
   if (player) player.currentTime = Math.max(0, player.currentTime + seconds);

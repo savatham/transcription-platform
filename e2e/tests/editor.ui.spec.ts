@@ -551,3 +551,177 @@ test("typing while it plays leaves the page where it is", async ({ page }) => {
   await button(page, "Follow along").click();
   await expect(button(page, "Follow along")).toBeHidden();
 });
+
+/** Both tabs change the first paragraph, and this one gets the question. */
+async function openQuestion(page: Page) {
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await rewrite(other, 0, "From the other tab.");
+  await expectSaved(other);
+  await page.bringToFront();
+  await rewrite(page, 0, "From this tab.");
+  await expect(question(page)).toContainText("From the other tab.");
+}
+
+test("joining a paragraph while a question is open does not delete it", async ({ page }) => {
+  await openQuestion(page);
+  await paragraph(page, 1)
+    .locator("[data-start]")
+    .first()
+    .click({ position: { x: 1, y: 8 } });
+  await page.keyboard.press("Backspace");
+  await expect(lines(page).first()).toHaveText(`From this tab.${SECOND}`);
+  await expect(question(page)).toContainText(`From the other tab. ${SECOND}`);
+
+  await button(page, "Keep the other text").click();
+  await expectSaved(page);
+  for (const reload of [false, true]) {
+    if (reload) await page.reload();
+    await expect(lines(page).nth(0)).toHaveText("From the other tab.");
+    await expect(lines(page).nth(1)).toHaveText(SECOND);
+    await expect(lines(page).nth(2)).toHaveText(THIRD);
+  }
+});
+
+test("splitting a paragraph while a question is open does not leave half of it", async ({
+  page,
+}) => {
+  await openQuestion(page);
+  await page.keyboard.press("Home");
+  for (let word = 0; word < 2; word += 1) await page.keyboard.press("Control+ArrowRight");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("second "); // the cursor stays where it is
+  await expect(lines(page).nth(1)).toHaveText("second tab.");
+
+  await button(page, "Keep the other text").click();
+  await expectSaved(page);
+  for (const reload of [false, true]) {
+    if (reload) await page.reload();
+    await expect(lines(page).nth(0)).toHaveText("From the other tab.");
+    await expect(lines(page).nth(1)).toHaveText(SECOND);
+  }
+});
+
+test("find and replace starts afresh every time it is opened", async ({ page }) => {
+  const search = page.getByRole("search");
+  await clickBefore(page, 0);
+  await page.keyboard.press("Control+f");
+  await page.getByRole("textbox", { name: "Find", exact: true }).fill("word");
+  await page.getByRole("textbox", { name: "Replace with" }).fill("syllable");
+  await page.getByLabel("Whole words").check();
+  await page.getByLabel("Match capitals").check();
+  await page.keyboard.press("Escape");
+  await expect(search).toBeHidden();
+
+  await page.keyboard.press("Control+f");
+  await page.getByRole("textbox", { name: "Find", exact: true }).fill("EACH WOR");
+  await expect(search.getByRole("status")).toHaveText("1 of 1");
+  await button(page, "Replace all").click();
+  await expect(lines(page).nth(2)).toHaveText(/^d has its own/);
+});
+
+test("the original appears even if the answer to restoring it was lost", async ({ page }) => {
+  await rewrite(page, 0, "Corrected.");
+  await expectSaved(page);
+  let isLost = false;
+  await page.route("**/files/*", async (route) => {
+    const { [`next-action`]: action } = route.request().headers();
+    if (isLost || !action) return route.fallback();
+    isLost = true;
+    await route.fetch(); // it is restored
+    await route.abort();
+  });
+  await button(page, "Restore original").click();
+  await button(page, "Restore").click();
+  await expect(page.getByRole("dialog")).toContainText("We can't reach the service");
+  await button(page, "Keep my corrections").click();
+  await expect(lines(page).first()).toHaveText(FIRST);
+  await expectSaved(page);
+});
+
+test("a click on a tool leaves the cursor in the text", async ({ page }) => {
+  await clickBefore(page, 5);
+  await button(page, "Forward 3 s").click();
+  await page.keyboard.type("still ");
+  await expect(lines(page).first()).toContainText("transcript, still not what");
+  await expectSaved(page);
+
+  await button(page, "Restore original").click();
+  await button(page, "Restore").click();
+  await expect(lines(page).first()).toHaveText(FIRST);
+  await expect(text(page)).toBeFocused();
+});
+
+test("an answer about one paragraph does not touch corrections in the next", async ({ page }) => {
+  await openQuestion(page);
+  await rewrite(page, 1, "Corrected meanwhile.");
+  await rewrite(page, 2, "This one too.");
+  await expect(question(page)).not.toContainText("Corrected meanwhile.");
+
+  await button(page, "Keep the other text").click();
+  await expect(question(page)).toBeHidden();
+  await expectSaved(page);
+  for (const reload of [false, true]) {
+    if (reload) await page.reload();
+    await expect(lines(page).nth(0)).toHaveText("From the other tab.");
+    await expect(lines(page).nth(1)).toHaveText("Corrected meanwhile.");
+    await expect(lines(page).nth(2)).toHaveText("This one too.");
+  }
+});
+
+test("a question about a removed paragraph moves along when it is joined", async ({ page }) => {
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await paragraph(other, 1).locator("p").click({ clickCount: 3 });
+  await other.keyboard.press("Backspace"); // its words
+  await other.keyboard.press("Backspace"); // and the empty line
+  await expect(lines(other).nth(1)).toHaveText(THIRD);
+  await expectSaved(other);
+  await other.close();
+  await page.bringToFront();
+  await rewrite(page, 1, "Changed");
+  await expect(question(page)).toBeVisible();
+  await page.keyboard.type(" here."); // the cursor stays where it is
+  await expect(lines(page).nth(1)).toHaveText("Changed here.");
+
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Backspace");
+  await expect(lines(page).first()).toHaveText(`${FIRST}Changed here.`);
+  await expect(question(page)).toBeVisible();
+  await button(page, "Undo").click();
+  await expect(lines(page).nth(1)).toHaveText("Changed here.");
+  await expect(question(page)).toBeVisible();
+  await button(page, "Redo").click();
+  await expect(question(page)).toContainText(`${FIRST}Changed here.`);
+  await button(page, "Keep my text").click();
+  await expectSaved(page);
+  await page.reload();
+  await expect(lines(page).nth(0)).toHaveText(`${FIRST}Changed here.`);
+  await expect(lines(page).nth(1)).toHaveText(THIRD);
+});
+
+test("restoring a file that was deleted meanwhile says so and lets the user go", async ({
+  page,
+}) => {
+  await rewrite(page, 0, "Corrected.");
+  await expectSaved(page);
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await button(other, "Delete talk.wav").click();
+  await button(other, "Delete for good").click();
+  await expect(other.getByText("You have no files yet.")).toBeVisible();
+  await other.close();
+
+  await button(page, "Restore original").click();
+  await button(page, "Restore").click();
+  await expect(bar(page)).toContainText("This file was deleted.");
+  let hasAsked = false;
+  page.on("dialog", (dialog) => {
+    hasAsked = true;
+    void dialog.accept();
+  });
+  await button(page, "Keep my corrections").click();
+  await button(page, "Sign out").click();
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  expect(hasAsked).toBe(false);
+});

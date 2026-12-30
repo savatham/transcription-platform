@@ -635,6 +635,7 @@ dialog::backdrop {
 
 .menu {
   position: relative;
+  margin-left: auto; /* its content opens to the left */
 }
 
 .menu summary {

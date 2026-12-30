@@ -16,6 +16,10 @@ export type Conflict = {
   mine: string[];
   /** Empty if they were removed there. */
   theirs: Segment[];
+  /** The IDs of those that both sides have changed. The others only belong to them for now. */
+  asked: string[];
+  /** The ID of my paragraph before them. */
+  before: string | null;
 };
 
 /** What the API has, as far as this tab knows. */
@@ -130,21 +134,104 @@ type Entry = {
   isConflict: boolean;
 };
 
+/** Whether it is what this tab has sent without getting an answer. */
+type IsOurs = (id: string, theirs: Segment | null) => boolean;
+
 /**
  * Joins my text with a newer one from somewhere else. Where both changed the same paragraph, mine
  * stays, and the user has to choose. That includes the changes right beside it: they may belong
  * together, as when a paragraph was split or joined.
  */
 export function merge(
+  known: Known,
+  mine: Paragraph[],
+  theirs: Segment[],
+  open: Conflict[],
+  isOurs: IsOurs,
+): { text: Paragraph[]; conflicts: Conflict[] } {
+  const newer = new Set(theirs.map(({ id }) => id));
+  const text: Paragraph[] = [];
+  const conflicts: Conflict[] = [];
+  // The API may remember it as removed. With a new ID, it can be added again.
+  const add = (paragraph: Paragraph) => {
+    const isKnown = newer.has(paragraph.id);
+    text.push(isKnown ? paragraph : { ...paragraph, id: crypto.randomUUID() });
+    return text[text.length - 1].id;
+  };
+  for (const passage of inPassages(compareAll(known, mine, theirs, open, isOurs))) {
+    if (passage.some(({ isConflict }) => isConflict)) {
+      const before = text.at(-1)?.id ?? null;
+      const mine = passage.flatMap((entry) => (entry.mine ? [add(entry.mine)] : []));
+      const theirs = passage.flatMap((entry) => (entry.theirs ? [entry.theirs] : []));
+      conflicts.push({ mine, theirs, asked: [...mine, ...theirs.map(({ id }) => id)], before });
+    } else for (const { result } of passage) if (result) add(result);
+  }
+  // Each side has removed what the other one kept.
+  return text.length > 0 ? { text, conflicts } : { text: theirs.map(toParagraph), conflicts: [] };
+}
+
+/**
+ * The open questions for the text as it is now. While they wait, the user can join paragraphs with
+ * others or split them, and an answer must be about all of these. It must not be about corrections
+ * that the user makes beside them.
+ */
+export function updateConflicts(known: Known, text: Paragraph[], open: Conflict[]): Conflict[] {
+  if (open.length === 0) return open;
+  const theirs = [...known.live.values()];
+  const ids = new Set([...known.live.keys(), ...text.map(({ id }) => id)]);
+  // A paragraph that is only here can be joined with the one before. The question goes with it.
+  const moved = open.map((item) => {
+    const isGone = item.before !== null && !item.asked.some((id) => ids.has(id));
+    return isGone ? { ...item, asked: [item.before!, ...item.asked] } : item;
+  });
+  const questionOf = new Map(moved.flatMap((item) => item.asked.map((id) => [id, item] as const)));
+
+  const conflicts: Conflict[] = [];
+  let group: Entry[] = [];
+  let before: string | null = null;
+  const close = () => {
+    if (group.some(({ isConflict }) => isConflict)) {
+      const mine = group.flatMap((entry) => entry.mine ?? []);
+      const other = group.flatMap((entry) => entry.theirs ?? []);
+      const inGroup = new Set(group.map(idOf));
+      const asked = new Set(group.flatMap((entry) => questionOf.get(idOf(entry))?.asked ?? []));
+      conflicts.push({
+        mine: mine.map(({ id }) => id),
+        theirs: other,
+        // Those that are gone may come back with undo.
+        asked: [...asked].filter((id) => inGroup.has(id) || !ids.has(id)),
+        before,
+      });
+    }
+    before = group.findLast(({ mine }) => mine)?.mine?.id ?? before;
+    group = [];
+  };
+  for (const entry of compareAll(known, text, theirs, moved, () => false)) {
+    const last = group.at(-1);
+    const question = last && questionOf.get(idOf(last));
+    const isSameQuestion = question !== undefined && question === questionOf.get(idOf(entry));
+    // After splitting or joining, its words are or were in the paragraph before.
+    const isPartOfLast = !entry.mine || !entry.theirs;
+    const belongs = last?.isTouched && entry.isTouched && (isSameQuestion || isPartOfLast);
+    if (!belongs) close();
+    group.push(entry);
+  }
+  close();
+  return conflicts;
+}
+
+const idOf = ({ mine, theirs }: Entry) => (mine ?? theirs)!.id;
+
+/** All paragraphs of both sides, in the order of the text. */
+function compareAll(
   { live }: Known,
   mine: Paragraph[],
   theirs: Segment[],
   open: Conflict[],
-  /** Whether it is what this tab has sent without getting an answer. */
-  isOurs: (id: string, theirs: Segment | null) => boolean,
-): { text: Paragraph[]; conflicts: Conflict[] } {
+  isOurs: IsOurs,
+): Entry[] {
   const newer = new Map(theirs.map((segment) => [segment.id, segment]));
-  const asked = new Set(open.flatMap((item) => [...item.mine, ...item.theirs.map(({ id }) => id)]));
+  const asked = new Set(open.flatMap(({ asked }) => asked));
   const baseOf = (id: string) => {
     const now = newer.get(id) ?? null;
     return isOurs(id, now) ? now : (live.get(id) ?? null);
@@ -177,28 +264,18 @@ export function merge(
     } else entries.splice(place, 0, compare(segment.id, null));
   });
 
-  const text: Paragraph[] = [];
-  const conflicts: Conflict[] = [];
-  // The API may remember it as removed. With a new ID, it can be added again.
-  const add = (paragraph: Paragraph) => {
-    const isKnown = newer.has(paragraph.id);
-    text.push(isKnown ? paragraph : { ...paragraph, id: crypto.randomUUID() });
-    return text[text.length - 1].id;
-  };
-  for (let index = 0; index < entries.length;) {
-    let end = index;
-    while (end < entries.length && entries[end].isTouched) end += 1;
-    const passage = entries.slice(index, Math.max(end, index + 1));
-    if (passage.some(({ isConflict }) => isConflict)) {
-      conflicts.push({
-        mine: passage.flatMap((entry) => (entry.mine ? [add(entry.mine)] : [])),
-        theirs: passage.flatMap((entry) => (entry.theirs ? [entry.theirs] : [])),
-      });
-    } else for (const { result } of passage) if (result) add(result);
-    index += passage.length;
+  return entries;
+}
+
+/** Changes that are next to each other are in one passage. */
+function inPassages(entries: Entry[]): Entry[][] {
+  const passages: Entry[][] = [];
+  for (const entry of entries) {
+    const last = passages.at(-1);
+    if (entry.isTouched && last?.at(-1)?.isTouched) last.push(entry);
+    else passages.push([entry]);
   }
-  // Each side has removed what the other one kept.
-  return text.length > 0 ? { text, conflicts } : { text: theirs.map(toParagraph), conflicts: [] };
+  return passages;
 }
 
 /** Takes their version of a passage. `order` is that of the text it is from. */

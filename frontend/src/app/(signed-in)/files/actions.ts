@@ -96,8 +96,12 @@ export async function saveText(id: string, change: TextChange): Promise<SaveResu
 }
 
 /** The newest text, when it was changed somewhere else. Null if that does not work right now. */
-export async function loadText(id: string): Promise<Transcription | null> {
-  return loadTranscription(id).catch(() => null);
+export async function loadText(id: string): Promise<Transcription | { gone: string } | null> {
+  try {
+    return (await loadTranscription(id)) ?? { gone: "This file was deleted." };
+  } catch {
+    return null;
+  }
 }
 
 /** Names speakers. Null takes a name away. */

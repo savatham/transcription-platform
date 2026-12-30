@@ -179,8 +179,9 @@ def restore_original(db: Session, owner_id: UUID, file_id: UUID) -> None:
     transcription = repository.lock_for_file(db, owner_id, file_id)
     if transcription is None:
         raise TranscriptionNotFound
-    if repository.remove_paragraphs(db, transcription.id):
-        transcription.text_version += 1
+    repository.remove_paragraphs(db, transcription.id)
+    # Also if there was nothing to remove: a first correction may still be on its way.
+    transcription.text_version += 1
     if transcription.speaker_names:
         transcription.speaker_names = {}
         transcription.speakers_version += 1
