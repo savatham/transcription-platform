@@ -74,10 +74,8 @@ def add_paragraphs(db: Session, paragraphs: Collection[Paragraph]) -> None:
     db.add_all(paragraphs)
 
 
-def remove_paragraphs(db: Session, transcription_id: UUID) -> bool:
-    """Return whether there were any."""
-    query = delete(Paragraph).where(Paragraph.transcription_id == transcription_id)
-    return bool(db.scalars(query.returning(Paragraph.id)).all())
+def remove_paragraphs(db: Session, transcription_id: UUID) -> None:
+    db.execute(delete(Paragraph).where(Paragraph.transcription_id == transcription_id))
 
 
 def lock_unfinished(db: Session, id: UUID) -> tuple[Transcription, MediaFile] | None:

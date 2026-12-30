@@ -2,7 +2,7 @@
 
 import type { Editor } from "@tiptap/core";
 import { useEditor, useEditorState } from "@tiptap/react";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
 import { loadText, restoreOriginal, saveNames, saveText } from "../actions";
@@ -41,18 +41,34 @@ export function TranscriptEditor({ id, transcription }: Props) {
   const getRound = () => (queue.state.text ? queue.state.round : null);
   const round = useSyncExternalStore(queue.subscribe, getRound, () => null);
 
+  const isRestored = useRef(false);
+  const [message, setMessage] = useState("");
+
   /** Returns the message to show if it fails. */
   const restore = async () => {
+    setMessage("");
     await queue.pause();
     try {
       const result = await restoreOriginal(id);
-      if ("error" in result) return result.error;
+      if ("error" in result) {
+        return `${result.error} If it was restored after all, the text will change by itself.`;
+      }
+      isRestored.current = true;
       queue.startAgain(result.original);
       return null;
     } finally {
+      if (!isRestored.current) queue.doubt();
       queue.resume();
     }
   };
+
+  /** The button that had the focus was replaced together with the editor. */
+  const onReady = useCallback((editor: Editor) => {
+    if (!isRestored.current) return;
+    isRestored.current = false;
+    editor.commands.focus("start", { scrollIntoView: false });
+    setMessage("The original is back.");
+  }, []);
 
   return (
     <>
@@ -60,15 +76,19 @@ export function TranscriptEditor({ id, transcription }: Props) {
         <p>Preparing the text…</p>
       ) : (
         // A new editor after restoring: what was there before cannot be brought back with undo.
-        <TextEditor key={round} id={id} queue={queue} onRestore={restore} />
+        <TextEditor key={round} id={id} queue={queue} onRestore={restore} onReady={onReady} />
       )}
+      <p role="status" className="for-screen-readers">
+        {message}
+      </p>
     </>
   );
 }
 
-type TextEditorProps = { id: string; queue: SaveQueue; onRestore: () => Promise<string | null> };
+type ToolsProps = { id: string; queue: SaveQueue; onRestore: () => Promise<string | null> };
+type TextEditorProps = ToolsProps & { onReady: (editor: Editor) => void };
 
-function TextEditor({ id, queue, onRestore }: TextEditorProps) {
+function TextEditor({ id, queue, onRestore, onReady }: TextEditorProps) {
   const [renaming, setRenaming] = useState<number | null>(null); // a speaker
   const [setup] = useState(() => {
     const headers = new Headers(speakersToShow(queue), setRenaming);
@@ -84,6 +104,9 @@ function TextEditor({ id, queue, onRestore }: TextEditorProps) {
     },
   });
   useEffect(() => (editor ? connect(editor, queue) : undefined), [editor, queue]);
+  useEffect(() => {
+    if (editor) onReady(editor);
+  }, [editor, onReady]);
 
   const closeWindow = () => {
     setRenaming(null);
@@ -105,12 +128,16 @@ function TextEditor({ id, queue, onRestore }: TextEditorProps) {
 }
 
 /** Stays in view together with the player. */
-function Tools({ id, editor, queue, onRestore }: TextEditorProps & { editor: Editor }) {
+function Tools({ id, editor, queue, onRestore }: ToolsProps & { editor: Editor }) {
   const { player, toolPlace } = usePlayback();
   const [isFinding, setIsFinding] = useState(false);
 
   const closeFind = () => {
     setIsFinding(false);
+    // The panel opens with empty fields next time, so nothing may be left of these.
+    editor.commands.setReplaceTerm("");
+    editor.commands.setCaseSensitive(false);
+    editor.commands.setWholeWord(false);
     editor.chain().clearSearch().focus(undefined, { scrollIntoView: false }).run();
   };
 

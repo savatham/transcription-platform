@@ -443,9 +443,9 @@ def test_the_text_can_be_corrected_and_restored(browser: TestClient, transcribed
     assert "there" not in document
 
     assert [browser.delete(f"{transcribed}/edits").status_code for _ in range(2)] == [204, 204]
-    assert paragraphs(browser, transcribed) == [{**item, "version": 2} for item in original]
+    assert paragraphs(browser, transcribed) == [{**item, "version": 3} for item in original]
     restored = browser.get(transcribed).json()
-    assert (restored["is_edited"], restored["text_version"]) == (False, 2)
+    assert (restored["is_edited"], restored["text_version"]) == (False, 3)
 
 
 def test_a_paragraph_can_be_split_and_joined_again(browser: TestClient, transcribed: str) -> None:
@@ -518,6 +518,14 @@ def test_an_older_tab_is_noticed_after_restoring(browser: TestClient, transcribe
 
     assert code(correct(browser, transcribed, "Older.", 1)) == (409, "text_changed")
     assert texts(browser, transcribed)[0] == "Second."
+
+
+def test_a_first_correction_that_arrives_after_restoring_is_refused(
+    browser: TestClient, transcribed: str
+) -> None:
+    browser.delete(f"{transcribed}/edits")
+
+    assert code(correct(browser, transcribed, "Late.", 0)) == (409, "text_changed")
 
 
 def test_a_change_can_be_sent_again(browser: TestClient, transcribed: str) -> None:

@@ -23,6 +23,7 @@ import {
   type TextChange,
   toParagraph,
   type Transcription,
+  updateConflicts,
   withKnownTimes,
 } from "./text";
 
@@ -93,6 +94,7 @@ export class SaveQueue {
   // anything else: only then is it clear what the next change is based on.
   #sent: { change: TextChange; text: Paragraph[] } | null = null;
   #isBehind = false; // there are changes from somewhere else that this tab has not seen
+  #isInDoubt = false; // the API may have restored the original without an answer reaching us
   #refused: Paragraph[] | null = null; // a text that the API does not accept
   #refusals = 0;
   #arrived: Transcription | null = null; // while something was being saved
@@ -115,7 +117,8 @@ export class SaveQueue {
     return () => this.#listeners.delete(listener);
   };
 
-  hasUnsaved = () => this.state.isUnsaved || this.#sent !== null || this.state.names.size > 0;
+  hasUnsaved = () =>
+    this.state.isUnsaved || this.#sent !== null || this.#isInDoubt || this.state.names.size > 0;
 
   /** What the page was loaded with, which can also be older than what this tab has saved. */
   load(loaded: Transcription) {
@@ -183,6 +186,13 @@ export class SaveQueue {
     void this.flush();
   }
 
+  /** After restoring has failed: it may have happened all the same. Only while paused. */
+  doubt() {
+    if (this.#isClosed) return;
+    this.#isInDoubt = true;
+    this.#update({});
+  }
+
   /** Starts again from this text and forgets what is not saved. Only while paused. */
   startAgain(loaded: Transcription) {
     if (this.#isClosed) return;
@@ -205,6 +215,7 @@ export class SaveQueue {
     this.#newestSaved = -1;
     this.#sent = null;
     this.#isBehind = false;
+    this.#isInDoubt = false;
     this.#expectedNames.clear();
     this.#refused = null;
     this.#arrived = null;
@@ -216,8 +227,9 @@ export class SaveQueue {
       this.#sent ??= this.#nextChange();
       if (this.#sent) {
         if (!(await this.#saveText(this.#sent))) return;
-      } else if (this.#isBehind) await this.#catchUp();
-      else if (this.state.names.size === 0 || !(await this.#saveNames())) return;
+      } else if (this.#isBehind || this.#isInDoubt) {
+        if (!(await this.#catchUp())) return;
+      } else if (this.state.names.size === 0 || !(await this.#saveNames())) return;
     }
   }
 
@@ -229,12 +241,22 @@ export class SaveQueue {
     return change && { change, text };
   }
 
-  async #catchUp() {
+  /** False if it has to wait. */
+  async #catchUp(): Promise<boolean> {
     this.#isBehind = false; // the next change finds out again if this does not work
     const newer = await inTime(this.api.loadText());
-    if (this.#isClosed || !newer || "error" in newer) return;
+    if (this.#isClosed) return false;
+    if (!newer || "error" in newer) {
+      if (!this.#isInDoubt) return true;
+      this.#retryLater(UNREACHABLE);
+      return false;
+    }
+    this.#isInDoubt = false;
+    this.#retryAfter = FIRST_RETRY_MS;
     this.#adopt(newer.speakers);
     this.#take(newer);
+    this.#update({ error: "" });
+    return true;
   }
 
   /** False if it has to wait. */
@@ -336,7 +358,8 @@ export class SaveQueue {
   #setText(wanted: Paragraph[]) {
     const text = withKnownTimes(this.#known, wanted);
     const isUnsaved = hasChanges(this.#known, text);
-    this.#update({ text, isUnsaved, tooLong: text.find(isTooLong) ?? null });
+    const conflicts = updateConflicts(this.#known, text, this.state.conflicts);
+    this.#update({ text, isUnsaved, conflicts, tooLong: text.find(isTooLong) ?? null });
   }
 
   /** False if it has to wait. */
@@ -359,9 +382,10 @@ export class SaveQueue {
       if ("newer" in result) {
         this.#adopt(result.newer);
       } else if ("speakers" in result) {
+        // In this order, or the names from before would be shown for a moment.
+        this.#adopt(result.speakers);
         this.#forgetNames(sent);
         for (const [number, name] of sent) this.#expectedNames.set(number, new Set([name]));
-        this.#adopt(result.speakers);
       } else {
         this.#forgetNames(sent);
         this.#lostNames += 1;

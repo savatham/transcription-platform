@@ -551,3 +551,103 @@ test("typing while it plays leaves the page where it is", async ({ page }) => {
   await button(page, "Follow along").click();
   await expect(button(page, "Follow along")).toBeHidden();
 });
+
+/** Both tabs change the first paragraph, and this one gets the question. */
+async function openQuestion(page: Page) {
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await rewrite(other, 0, "From the other tab.");
+  await expectSaved(other);
+  await page.bringToFront();
+  await rewrite(page, 0, "From this tab.");
+  await expect(question(page)).toContainText("From the other tab.");
+}
+
+test("joining a paragraph while a question is open does not delete it", async ({ page }) => {
+  await openQuestion(page);
+  await paragraph(page, 1)
+    .locator("[data-start]")
+    .first()
+    .click({ position: { x: 1, y: 8 } });
+  await page.keyboard.press("Backspace");
+  await expect(lines(page).first()).toHaveText(`From this tab.${SECOND}`);
+  await expect(question(page)).toContainText(`From the other tab. ${SECOND}`);
+
+  await button(page, "Keep the other text").click();
+  await expectSaved(page);
+  for (const reload of [false, true]) {
+    if (reload) await page.reload();
+    await expect(lines(page).nth(0)).toHaveText("From the other tab.");
+    await expect(lines(page).nth(1)).toHaveText(SECOND);
+    await expect(lines(page).nth(2)).toHaveText(THIRD);
+  }
+});
+
+test("splitting a paragraph while a question is open does not leave half of it", async ({
+  page,
+}) => {
+  await openQuestion(page);
+  await page.keyboard.press("Home");
+  for (let word = 0; word < 2; word += 1) await page.keyboard.press("Control+ArrowRight");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("second "); // the cursor stays where it is
+  await expect(lines(page).nth(1)).toHaveText("second tab.");
+
+  await button(page, "Keep the other text").click();
+  await expectSaved(page);
+  for (const reload of [false, true]) {
+    if (reload) await page.reload();
+    await expect(lines(page).nth(0)).toHaveText("From the other tab.");
+    await expect(lines(page).nth(1)).toHaveText(SECOND);
+  }
+});
+
+test("find and replace starts afresh every time it is opened", async ({ page }) => {
+  const search = page.getByRole("search");
+  await clickBefore(page, 0);
+  await page.keyboard.press("Control+f");
+  await page.getByRole("textbox", { name: "Find", exact: true }).fill("word");
+  await page.getByRole("textbox", { name: "Replace with" }).fill("syllable");
+  await page.getByLabel("Whole words").check();
+  await page.getByLabel("Match capitals").check();
+  await page.keyboard.press("Escape");
+  await expect(search).toBeHidden();
+
+  await page.keyboard.press("Control+f");
+  await page.getByRole("textbox", { name: "Find", exact: true }).fill("EACH WOR");
+  await expect(search.getByRole("status")).toHaveText("1 of 1");
+  await button(page, "Replace all").click();
+  await expect(lines(page).nth(2)).toHaveText(/^d has its own/);
+});
+
+test("the original appears even if the answer to restoring it was lost", async ({ page }) => {
+  await rewrite(page, 0, "Corrected.");
+  await expectSaved(page);
+  let isLost = false;
+  await page.route("**/files/*", async (route) => {
+    const { [`next-action`]: action } = route.request().headers();
+    if (isLost || !action) return route.fallback();
+    isLost = true;
+    await route.fetch(); // it is restored
+    await route.abort();
+  });
+  await button(page, "Restore original").click();
+  await button(page, "Restore").click();
+  await expect(page.getByRole("dialog")).toContainText("We can't reach the service");
+  await button(page, "Keep my corrections").click();
+  await expect(lines(page).first()).toHaveText(FIRST);
+  await expectSaved(page);
+});
+
+test("a click on a tool leaves the cursor in the text", async ({ page }) => {
+  await clickBefore(page, 5);
+  await button(page, "Forward 3 s").click();
+  await page.keyboard.type("still ");
+  await expect(lines(page).first()).toContainText("transcript, still not what");
+  await expectSaved(page);
+
+  await button(page, "Restore original").click();
+  await button(page, "Restore").click();
+  await expect(lines(page).first()).toHaveText(FIRST);
+  await expect(text(page)).toBeFocused();
+});

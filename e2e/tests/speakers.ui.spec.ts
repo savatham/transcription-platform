@@ -43,6 +43,7 @@ test("a user names the speakers and finds the names in the download", async ({ p
   await expect(speakerName(page, 0)).toHaveText("Anna Berg");
   await expect(speakerName(page, 1)).toHaveText("Speaker 2");
   await expect(speakerName(page, 2)).toHaveText("Anna Berg");
+  await saved(page);
   await expect(speaker(page, 0)).toBeFocused();
 
   await rename(page, 1, "anna berg");
@@ -117,6 +118,7 @@ test("speakers can be named with the keyboard only", async ({ page }) => {
   await page.keyboard.type("David"); // replaces the old name, which is selected
   await page.keyboard.press("Enter");
   await expect(speakerName(page, 3)).toHaveText("David");
+  await saved(page);
   await expect(speaker(page, 1)).toBeFocused();
 });
 
