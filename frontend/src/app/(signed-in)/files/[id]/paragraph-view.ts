@@ -48,6 +48,10 @@ export function drawParagraph(
   let node = first;
   const dom = document.createElement("div");
   dom.className = "turn";
+  // The browser skips paragraphs that are not on the screen. It counts a new one as such until it
+  // has drawn the page, and would put what is typed before that into the next paragraph.
+  dom.style.contentVisibility = "visible";
+  requestAnimationFrame(() => dom.style.removeProperty("content-visibility"));
   const header = document.createElement("div");
   header.className = "speaker";
   header.contentEditable = "false";
