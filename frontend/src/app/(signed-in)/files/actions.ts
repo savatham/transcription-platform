@@ -67,7 +67,8 @@ export async function startTranscription(id: string): Promise<string | null> {
     const params = { path: { file_id: id } };
     return (await api.POST("/api/v1/files/{file_id}/transcription", { params })).error;
   });
-  if (!error) revalidatePath("/files", "layout");
+  // Also after a refusal: the minutes may have been used in another tab.
+  if (error !== UNREACHABLE) revalidatePath("/files", "layout");
   return error;
 }
 

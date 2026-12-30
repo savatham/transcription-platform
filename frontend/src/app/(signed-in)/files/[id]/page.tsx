@@ -8,6 +8,7 @@ import { clockTime } from "@/lib/duration";
 import { readableSize } from "@/lib/file-size";
 import { requireUser } from "@/lib/session";
 
+import { loadMinutes } from "../../minutes/load";
 import { deleteFileAndLeave, getPlayerLinks, hasFileChanged, renameFile } from "../actions";
 import { AutoRefresh } from "../auto-refresh";
 import { DeleteButton } from "../delete-button";
@@ -36,7 +37,10 @@ export async function generateMetadata({ params }: PageProps<"/files/[id]">): Pr
 
 export default async function FilePage({ params }: PageProps<"/files/[id]">) {
   const file = await getFile((await params).id);
-  const transcription = file.status === "ready" ? await loadTranscription(file.id) : null;
+  const [transcription, minutes] = await Promise.all([
+    file.status === "ready" ? loadTranscription(file.id) : null,
+    loadMinutes(),
+  ]);
   const progress = progressOf(file, transcription);
   const hasText = progress === "transcribed" && (transcription?.segments.length ?? 0) > 0;
 
@@ -56,6 +60,9 @@ export default async function FilePage({ params }: PageProps<"/files/[id]">) {
           id={file.id}
           title={file.title}
           progress={progress}
+          minutes={file.transcription_minutes ?? 0}
+          balance={minutes.balance}
+          canGetMore={minutes.test_payment !== null}
           transcription={transcription}
         />
       )}

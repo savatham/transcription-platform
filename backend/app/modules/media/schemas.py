@@ -2,10 +2,11 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, computed_field
 
 from app.core.config import FileType
 from app.core.text import complete_text
+from app.modules.minutes.rounding import minutes_for
 
 
 class UploadRules(BaseModel):
@@ -39,6 +40,11 @@ class FileResponse(BaseModel):
     status: Literal["checking", "ready", "refused"]
     problem: Annotated[str | None, Field(description="Why it was refused, for the user")]
     duration_seconds: Annotated[float | None, Field(description="Known once the file is ready")]
+
+    @computed_field(description="What transcribing it costs. Known once the file is ready")  # type: ignore[prop-decorator]
+    @property
+    def transcription_minutes(self) -> int | None:
+        return None if self.duration_seconds is None else minutes_for(self.duration_seconds)
 
 
 class FileList(BaseModel):

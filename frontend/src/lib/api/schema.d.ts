@@ -265,6 +265,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/minutes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How many minutes the user has left */
+        get: operations["get_minutes_api_v1_minutes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/minutes/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Minutes added and used */
+        get: operations["list_history_api_v1_minutes_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/minutes/test-payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add minutes without real money, for trying the app. Safe to repeat */
+        post: operations["add_test_minutes_api_v1_minutes_test_payments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/files/{file_id}/transcription": {
         parameters: {
             query?: never;
@@ -464,11 +515,73 @@ export interface components {
              * @description Known once the file is ready
              */
             duration_seconds: number | null;
+            /**
+             * Transcription Minutes
+             * @description What transcribing it costs. Known once the file is ready
+             */
+            readonly transcription_minutes: number | null;
         };
         /** HealthResponse */
         HealthResponse: {
             /** Status */
             status: string;
+        };
+        /** HistoryItemResponse */
+        HistoryItemResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Minutes
+             * @description Below zero when they were used
+             */
+            minutes: number;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "free" | "test_payment" | "transcription" | "returned";
+            /**
+             * File Id
+             * @description Null if there is none any more
+             */
+            file_id: string | null;
+            /** File Title */
+            file_title: string | null;
+        };
+        /** MinutesHistory */
+        MinutesHistory: {
+            /** Items */
+            items: components["schemas"]["HistoryItemResponse"][];
+            /** Total */
+            total: number;
+        };
+        /** MinutesResponse */
+        MinutesResponse: {
+            /** Balance */
+            balance: number;
+            /** @description Null if test payments are switched off */
+            test_payment: components["schemas"]["TestPaymentResponse"] | null;
+        };
+        /** PackageResponse */
+        PackageResponse: {
+            /**
+             * Minutes
+             * @enum {integer}
+             */
+            minutes: 30 | 60 | 120;
+            /**
+             * Price
+             * @description In Indian rupees
+             */
+            price: number;
         };
         /** PasswordResetConfirmation */
         PasswordResetConfirmation: {
@@ -615,6 +728,39 @@ export interface components {
              * @description Empty until transcribed
              */
             items: components["schemas"]["SpeakerResponse"][];
+        };
+        /** TestPaymentRequest */
+        TestPaymentRequest: {
+            /**
+             * Id
+             * Format: uuid
+             * @description Chosen by the client. The same one is added only once
+             */
+            id: string;
+            /**
+             * Minutes
+             * @enum {integer}
+             */
+            minutes: 30 | 60 | 120;
+            /**
+             * Card
+             * @description Which sample card to pretend to pay with
+             * @enum {string}
+             */
+            card: "accepted" | "declined";
+        };
+        /** TestPaymentResponse */
+        TestPaymentResponse: {
+            /**
+             * Packages
+             * @description What can be bought at once
+             */
+            packages: components["schemas"]["PackageResponse"][];
+            /**
+             * Left Today
+             * @description Minutes that can still be added today (UTC)
+             */
+            left_today: number;
         };
         /** TextChange */
         TextChange: {
@@ -1349,6 +1495,100 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FileLinksResponse"];
+                };
+            };
+            /** @description Any error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_minutes_api_v1_minutes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MinutesResponse"];
+                };
+            };
+            /** @description Any error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_history_api_v1_minutes_history_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MinutesHistory"];
+                };
+            };
+            /** @description Any error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    add_test_minutes_api_v1_minutes_test_payments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestPaymentRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MinutesResponse"];
                 };
             };
             /** @description Any error */

@@ -2,8 +2,9 @@ from typing import Annotated
 from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Response, status
+from fastapi import APIRouter, Depends, Query, Response, status
 
+from app.core.config import Settings, get_settings
 from app.modules.accounts.dependencies import CurrentUser, DbSession
 from app.modules.transcripts import service
 from app.modules.transcripts.documents import CONTENT_TYPES, DocumentFormat
@@ -24,6 +25,8 @@ from app.modules.transcripts.timing import SaidWord
 
 router = APIRouter(tags=["transcripts"])
 
+AppSettings = Annotated[Settings, Depends(get_settings)]
+
 
 @router.post(
     "/files/{file_id}/transcription",
@@ -31,8 +34,10 @@ router = APIRouter(tags=["transcripts"])
     status_code=status.HTTP_202_ACCEPTED,
     summary="Transcribe a file, or try again after a failure. Safe to repeat",
 )
-def start_transcription(file_id: UUID, user: CurrentUser, db: DbSession) -> Transcription:
-    return service.start(db, user.id, file_id)
+def start_transcription(
+    file_id: UUID, user: CurrentUser, db: DbSession, settings: AppSettings
+) -> Transcription:
+    return service.start(db, settings, user.id, file_id)
 
 
 @router.get(

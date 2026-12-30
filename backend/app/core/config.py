@@ -72,6 +72,15 @@ class Settings(BaseSettings):
     # Deepgram also has addresses that keep the data in one region.
     deepgram_url: str = Field(default="https://api.deepgram.com", pattern="^https://")
 
+    # Minutes that every account gets once.
+    free_trial_minutes: int = Field(default=10, ge=0)
+    # What the whole site may transcribe in one day (UTC), so that visitors cannot run up a bill.
+    daily_transcription_minutes: int = Field(default=300, ge=0)
+    # Lets users add minutes without paying, for trying the app.
+    test_payments: bool = False
+    # What one account can add that way in one day (UTC).
+    daily_test_minutes: int = Field(default=120, ge=0)
+
     # Any S3-compatible storage. Blank addresses mean Amazon S3 itself, and blank keys mean the
     # identity of the machine the app runs on.
     s3_endpoint_url: str = "http://127.0.0.1:8333"

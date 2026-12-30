@@ -39,6 +39,12 @@ def create_handlers(
         transcribing.remove(engine, file_id)
         removal.remove(engine, storage, file_id)
 
+    def remove_finally(file_id: UUID) -> None:
+        # After a long outage, this can be the first of the two to run. Minutes must be returned
+        # before the file's row takes the transcription with it.
+        transcribing.remove(engine, file_id)
+        removal.remove_finally(engine, storage, file_id)
+
     return {
         preparation.JOB_KIND: Handler(
             run=partial(preparation.prepare, engine, storage, settings),
@@ -50,9 +56,7 @@ def create_handlers(
         ),
         # Never given up: users must be able to rely on their recordings being gone.
         removal.REMOVE_NOW: Handler(remove, give_up=None),
-        removal.REMOVE_FINALLY: Handler(
-            partial(removal.remove_finally, engine, storage), give_up=None
-        ),
+        removal.REMOVE_FINALLY: Handler(remove_finally, give_up=None),
     }
 
 

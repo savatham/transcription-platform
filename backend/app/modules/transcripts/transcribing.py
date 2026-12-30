@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.scratch import scratch_folder
 from app.integrations.asr.base import AsrEngine, AsrResult, CannotTranscribe
 from app.integrations.storage import Storage
+from app.modules.minutes.service import give_back
 from app.modules.transcripts import repository
 from app.modules.transcripts.models import TimedWord, TranscriptionStatus, TranscriptSegment
 
@@ -61,6 +62,9 @@ def give_up(engine: Engine, id: UUID) -> None:
 def remove(engine: Engine, file_id: UUID) -> None:
     """Delete the text of a file that its user has deleted. Safe to repeat."""
     with Session(engine) as db:
+        waiting = repository.lock_queued(db, file_id)
+        if waiting is not None:  # it never went to the engine, so it costs nothing
+            give_back(db, waiting)
         repository.remove_for_file(db, file_id)
         db.commit()
 
@@ -100,5 +104,6 @@ def _fail(engine: Engine, id: UUID, problem: str) -> None:
         if found is None:
             return
         found[0].status, found[0].problem = TranscriptionStatus.FAILED, problem
+        give_back(db, id)
         db.commit()
     logger.info("Transcription failed", extra={"context": {"transcription_id": id}})
