@@ -110,7 +110,14 @@ def signed_in(new_browser: NewBrowser, database: Engine, storage: S3Storage) -> 
 
     def open_browser(**settings: object) -> TestClient:
         # Not from the environment, which a developer may have changed.
-        limits = {"max_upload_bytes": 2 * 1024**3, "allowed_file_types": list(CONTENT_TYPES)}
+        limits = {
+            "max_upload_bytes": 2 * 1024**3,
+            "allowed_file_types": list(CONTENT_TYPES),
+            "free_trial_minutes": 10,
+            "daily_transcription_minutes": 300,
+            "test_payments": True,
+            "daily_test_minutes": 120,
+        }
         browser = new_browser(**{**limits, **settings})
         browser.app.dependency_overrides[get_storage] = lambda: storage  # type: ignore[attr-defined]
         with Session(database) as db:

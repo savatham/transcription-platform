@@ -4,8 +4,10 @@ import Link from "next/link";
 import { getApiClient } from "@/lib/api/client";
 import { clockTime } from "@/lib/duration";
 import { readableSize } from "@/lib/file-size";
+import { countMinutes } from "@/lib/minutes";
 import { requireUser } from "@/lib/session";
 
+import { loadMinutes } from "../minutes/load";
 import { deleteFile, hasListChanged, startTranscription } from "./actions";
 import { AutoRefresh } from "./auto-refresh";
 import { DeleteButton } from "./delete-button";
@@ -27,9 +29,10 @@ export default async function FilesPage({ searchParams }: PageProps<"/files">) {
 
   const api = await getApiClient();
   const query = { limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE };
-  const [rules, files] = await Promise.all([
+  const [rules, files, minutes] = await Promise.all([
     api.GET("/api/v1/files/upload-rules"),
     loadFiles(query),
+    loadMinutes(),
   ]);
   if (!rules.data || !files) throw new Error("Could not load the files");
   const moving = files.items.some((file) => isMoving(file.progress));
@@ -38,13 +41,21 @@ export default async function FilesPage({ searchParams }: PageProps<"/files">) {
   return (
     <>
       <h1>Your files</h1>
+      <p className="balance">
+        <strong>{countMinutes(minutes.balance)}</strong> left.{" "}
+        <Link href="/minutes">{minutes.test_payment ? "Get more minutes" : "Your minutes"}</Link>
+      </p>
       <Uploader rules={rules.data} />
       {moving && (
         <AutoRefresh hasChanged={hasListChanged.bind(null, query, snapshot(files.items))} />
       )}
       <DeletionNotice>
         {files.items.length > 0 ? (
-          <FileTable files={files.items} />
+          <FileTable
+            files={files.items}
+            balance={minutes.balance}
+            canGetMore={minutes.test_payment !== null}
+          />
         ) : (
           <div className="card empty">
             <p>{page > 1 ? "There are no files on this page." : "You have no files yet."}</p>
@@ -63,7 +74,9 @@ export default async function FilesPage({ searchParams }: PageProps<"/files">) {
 
 type ListedFile = NonNullable<Awaited<ReturnType<typeof loadFiles>>>["items"][number];
 
-function FileTable({ files }: { files: ListedFile[] }) {
+type TableProps = { files: ListedFile[]; balance: number; canGetMore: boolean };
+
+function FileTable({ files, balance, canGetMore }: TableProps) {
   return (
     <div className="card">
       <table className="files">
@@ -100,6 +113,9 @@ function FileTable({ files }: { files: ListedFile[] }) {
                 <TranscribeButton
                   title={file.title}
                   progress={file.progress}
+                  minutes={file.transcription_minutes ?? 0}
+                  balance={balance}
+                  canGetMore={canGetMore}
                   action={startTranscription.bind(null, file.id)}
                 />
                 <DeleteButton title={file.title} action={deleteFile.bind(null, file.id)} />

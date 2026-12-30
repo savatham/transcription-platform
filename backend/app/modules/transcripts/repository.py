@@ -98,6 +98,14 @@ def add_segments(db: Session, segments: list[TranscriptSegment]) -> None:
     db.add_all(segments)
 
 
+def lock_queued(db: Session, file_id: UUID) -> UUID | None:
+    """Only for the worker. The ID of a transcription that no worker has begun."""
+    query = select(Transcription.id).where(
+        Transcription.media_file_id == file_id, Transcription.status == TranscriptionStatus.QUEUED
+    )
+    return db.scalar(query.with_for_update())
+
+
 def remove_for_file(db: Session, file_id: UUID) -> None:
     """Only for the worker. The segments go with it."""
     db.execute(delete(Transcription).where(Transcription.media_file_id == file_id))

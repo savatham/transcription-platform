@@ -770,6 +770,150 @@
         }
       }
     },
+    "/api/v1/minutes": {
+      "get": {
+        "tags": [
+          "minutes"
+        ],
+        "summary": "How many minutes the user has left",
+        "operationId": "get_minutes_api_v1_minutes_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MinutesResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Any error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/minutes/history": {
+      "get": {
+        "tags": [
+          "minutes"
+        ],
+        "summary": "Minutes added and used",
+        "operationId": "list_history_api_v1_minutes_history_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000,
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MinutesHistory"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Any error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/minutes/test-payments": {
+      "post": {
+        "tags": [
+          "minutes"
+        ],
+        "summary": "Add minutes without real money, for trying the app. Safe to repeat",
+        "operationId": "add_test_minutes_api_v1_minutes_test_payments_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestPaymentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MinutesResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Any error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/files/{file_id}/transcription": {
       "post": {
         "tags": [
@@ -1364,6 +1508,19 @@
             ],
             "title": "Duration Seconds",
             "description": "Known once the file is ready"
+          },
+          "transcription_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transcription Minutes",
+            "description": "What transcribing it costs. Known once the file is ready",
+            "readOnly": true
           }
         },
         "type": "object",
@@ -1376,7 +1533,8 @@
           "uploaded_at",
           "status",
           "problem",
-          "duration_seconds"
+          "duration_seconds",
+          "transcription_minutes"
         ],
         "title": "FileResponse"
       },
@@ -1392,6 +1550,139 @@
           "status"
         ],
         "title": "HealthResponse"
+      },
+      "HistoryItemResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "minutes": {
+            "type": "integer",
+            "title": "Minutes",
+            "description": "Below zero when they were used"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "free",
+              "test_payment",
+              "transcription",
+              "returned"
+            ],
+            "title": "Reason"
+          },
+          "file_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Id",
+            "description": "Null if there is none any more"
+          },
+          "file_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Title"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "minutes",
+          "reason",
+          "file_id",
+          "file_title"
+        ],
+        "title": "HistoryItemResponse"
+      },
+      "MinutesHistory": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryItemResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "MinutesHistory"
+      },
+      "MinutesResponse": {
+        "properties": {
+          "balance": {
+            "type": "integer",
+            "title": "Balance"
+          },
+          "test_payment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TestPaymentResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null if test payments are switched off"
+          }
+        },
+        "type": "object",
+        "required": [
+          "balance",
+          "test_payment"
+        ],
+        "title": "MinutesResponse"
+      },
+      "PackageResponse": {
+        "properties": {
+          "minutes": {
+            "type": "integer",
+            "enum": [
+              30,
+              60,
+              120
+            ],
+            "title": "Minutes"
+          },
+          "price": {
+            "type": "integer",
+            "title": "Price",
+            "description": "In Indian rupees"
+          }
+        },
+        "type": "object",
+        "required": [
+          "minutes",
+          "price"
+        ],
+        "title": "PackageResponse"
       },
       "PasswordResetConfirmation": {
         "properties": {
@@ -1690,6 +1981,64 @@
           "items"
         ],
         "title": "SpeakersResponse"
+      },
+      "TestPaymentRequest": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id",
+            "description": "Chosen by the client. The same one is added only once"
+          },
+          "minutes": {
+            "type": "integer",
+            "enum": [
+              30,
+              60,
+              120
+            ],
+            "title": "Minutes"
+          },
+          "card": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "declined"
+            ],
+            "title": "Card",
+            "description": "Which sample card to pretend to pay with"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "minutes",
+          "card"
+        ],
+        "title": "TestPaymentRequest"
+      },
+      "TestPaymentResponse": {
+        "properties": {
+          "packages": {
+            "items": {
+              "$ref": "#/components/schemas/PackageResponse"
+            },
+            "type": "array",
+            "title": "Packages",
+            "description": "What can be bought at once"
+          },
+          "left_today": {
+            "type": "integer",
+            "title": "Left Today",
+            "description": "Minutes that can still be added today (UTC)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "packages",
+          "left_today"
+        ],
+        "title": "TestPaymentResponse"
       },
       "TextChange": {
         "properties": {

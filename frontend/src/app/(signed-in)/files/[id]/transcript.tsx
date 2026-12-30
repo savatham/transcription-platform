@@ -9,10 +9,14 @@ type Props = {
   id: string;
   title: string;
   progress: Progress;
+  minutes: number;
+  balance: number;
+  canGetMore: boolean;
   transcription: components["schemas"]["TranscriptionResponse"] | null;
 };
 
-export function Transcript({ id, title, progress, transcription }: Props) {
+export function Transcript(props: Props) {
+  const { id, title, progress, minutes, balance, canGetMore, transcription } = props;
   const segments = transcription?.segments ?? [];
   const hasText = progress === "transcribed" && segments.length > 0;
   return (
@@ -28,6 +32,9 @@ export function Transcript({ id, title, progress, transcription }: Props) {
       <TranscribeButton
         title={title}
         progress={progress}
+        minutes={minutes}
+        balance={balance}
+        canGetMore={canGetMore}
         action={startTranscription.bind(null, id)}
       />
       {transcription?.is_test && (

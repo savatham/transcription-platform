@@ -1,24 +1,33 @@
 "use client";
 
+import Link from "next/link";
 import { useRef, useState, useTransition } from "react";
 
 import { UNREACHABLE } from "@/lib/api/error";
+import { countMinutes } from "@/lib/minutes";
 
 import type { Progress } from "./status";
 
 type Props = {
   title: string;
   progress: Progress;
+  /** What it costs, and what the user has. */
+  minutes: number;
+  balance: number;
+  canGetMore: boolean;
   /** Returns the message to show if it fails. */
   action: () => Promise<string | null>;
 };
 
 /** Always on the page, but empty while there is nothing to start. */
-export function TranscribeButton({ title, progress, action }: Props) {
+export function TranscribeButton(props: Props) {
+  const { title, progress, minutes, balance, canGetMore, action } = props;
   const place = useRef<HTMLDivElement>(null);
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
   const name = progress === "failed" ? "Try again" : "Transcribe";
+  const canStart = progress === "ready" || progress === "failed";
+  const isShort = minutes > balance;
 
   const start = () =>
     startTransition(async () => {
@@ -33,7 +42,7 @@ export function TranscribeButton({ title, progress, action }: Props) {
 
   return (
     <div ref={place} tabIndex={-1} className="transcribe">
-      {(progress === "ready" || progress === "failed") && (
+      {canStart && !isShort && (
         <button
           type="button"
           className="button"
@@ -43,6 +52,14 @@ export function TranscribeButton({ title, progress, action }: Props) {
         >
           {pending ? "Starting…" : name}
         </button>
+      )}
+      {canStart && (
+        <p className="hint">
+          {isShort ? "Needs" : "Uses"} {countMinutes(minutes)}. You have {balance}.
+        </p>
+      )}
+      {canStart && isShort && (
+        <Link href="/minutes">{canGetMore ? "Get more minutes" : "Your minutes"}</Link>
       )}
       {error && (
         <p className="error" role="alert">

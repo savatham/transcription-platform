@@ -357,6 +357,16 @@ dialog::backdrop {
   margin: 0;
 }
 
+.transcribe .hint {
+  max-width: 16rem;
+  margin-top: 0.35rem;
+  white-space: normal;
+}
+
+.balance {
+  margin: 0;
+}
+
 .transcribe .error {
   max-width: 16rem;
   white-space: normal;
@@ -722,6 +732,132 @@ kbd {
 .for-screen-readers {
   position: absolute;
   clip-path: inset(50%);
+}
+
+.packages {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 1rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.packages li {
+  display: grid;
+  gap: 0.5rem;
+  padding: 1.25rem;
+  text-align: center;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+}
+
+.packages strong,
+.total {
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.test-mode {
+  display: inline-block;
+  padding: 0 0.5rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+  border: 1px solid currentcolor;
+  border-radius: 0.3rem;
+}
+
+.checkout {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  box-shadow: 0 4px 20px rgb(0 0 0 / 10%);
+}
+
+.checkout > * {
+  align-content: start;
+  padding: clamp(1.25rem, 4vw, 2.25rem);
+}
+
+.checkout h1,
+.checkout h2,
+.checkout p {
+  margin: 0;
+}
+
+.checkout h1,
+.checkout h2 {
+  font-size: 1.2rem;
+}
+
+.order {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
+.order .details {
+  grid-template-columns: 1fr auto;
+}
+
+.order .details dt {
+  color: inherit;
+}
+
+.sample-card {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.6rem;
+  align-items: center;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+
+.sample-card:has(:checked) {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.sample-card .hint {
+  margin-left: auto;
+}
+
+.field-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+}
+
+.field input:read-only {
+  color: var(--muted);
+}
+
+.receipt {
+  max-width: 30rem;
+  margin: 2rem auto 0;
+}
+
+.receipt h1 {
+  margin: 0;
+}
+
+.receipt h1:focus {
+  outline: none;
+}
+
+.success {
+  width: 3.5rem;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .pages {

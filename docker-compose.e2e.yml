@@ -16,6 +16,10 @@ services:
       MAX_UPLOAD_BYTES: 1048576
       ALLOWED_FILE_TYPES: mp3,wav,mp4
       MAX_AUDIO_DURATION_SECONDS: 60
+      FREE_TRIAL_MINUTES: 2
+      DAILY_TRANSCRIPTION_MINUTES: 100000
+      TEST_PAYMENTS: "true"
+      DAILY_TEST_MINUTES: 120
   worker:
     environment:
       ASR_PROVIDER: fake
