@@ -18,6 +18,7 @@ import { isMoving, progressOf, Status } from "../status";
 import { PlaybackProvider, ToolPlace } from "./playback";
 import { Player } from "./player";
 import { RenameForm } from "./rename-form";
+import { ShareButton } from "./share-button";
 import { Transcript } from "./transcript";
 
 const getFile = cache(async (id: string) => {
@@ -42,6 +43,7 @@ export default async function FilePage({ params }: PageProps<"/files/[id]">) {
     loadMinutes(),
   ]);
   const progress = progressOf(file, transcription);
+  const isOwner = file.access === "owner";
   const hasText = progress === "transcribed" && (transcription?.segments.length ?? 0) > 0;
 
   return (
@@ -49,16 +51,35 @@ export default async function FilePage({ params }: PageProps<"/files/[id]">) {
       <p>
         <Link href="/files">All files</Link>
       </p>
-      <h1 className="address">{file.title}</h1>
+      <div className="title-line">
+        <h1 className="address">{file.title}</h1>
+        {isOwner && file.status !== "refused" && <ShareButton id={file.id} title={file.title} />}
+      </div>
+      {!isOwner && (
+        <p className="address">
+          Shared with you by <strong>{file.shared_by}</strong>. You can{" "}
+          {file.access === "editor" ? "read and correct it" : "read it"}
+          {file.shared_until && (
+            <>
+              {" "}
+              until <LocalTime iso={file.shared_until} />
+            </>
+          )}
+          .
+        </p>
+      )}
       {isMoving(progress) && (
         <AutoRefresh hasChanged={hasFileChanged.bind(null, file.id, progress)} />
       )}
 
-      {file.status === "ready" && <Recording id={file.id} title={file.title} stay={hasText} />}
+      {file.status === "ready" && (
+        <Recording id={file.id} title={file.title} stay={hasText} isOwner={isOwner} />
+      )}
       {file.status === "ready" && (
         <Transcript
           id={file.id}
           title={file.title}
+          access={file.access}
           progress={progress}
           minutes={file.transcription_minutes ?? 0}
           balance={minutes.balance}
@@ -73,8 +94,12 @@ export default async function FilePage({ params }: PageProps<"/files/[id]">) {
 
       <section className="card stack" aria-label="Details">
         <dl className="details">
-          <dt>File number</dt>
-          <dd>#{file.number}</dd>
+          {file.number !== null && (
+            <>
+              <dt>File number</dt>
+              <dd>#{file.number}</dd>
+            </>
+          )}
           <dt>Status</dt>
           <dd>
             <Status progress={progress} />
@@ -91,20 +116,30 @@ export default async function FilePage({ params }: PageProps<"/files/[id]">) {
           <dd>
             <LocalTime iso={file.uploaded_at} />
           </dd>
-          <dt>Original file</dt>
-          <dd className="address">{file.original_filename}</dd>
+          {file.original_filename !== null && (
+            <>
+              <dt>Original file</dt>
+              <dd className="address">{file.original_filename}</dd>
+            </>
+          )}
         </dl>
-        <RenameForm title={file.title} action={renameFile.bind(null, file.id)} />
-        <div>
-          <DeleteButton title={file.title} action={deleteFileAndLeave.bind(null, file.id)} />
-        </div>
+        {isOwner && (
+          <>
+            <RenameForm title={file.title} action={renameFile.bind(null, file.id)} />
+            <div>
+              <DeleteButton title={file.title} action={deleteFileAndLeave.bind(null, file.id)} />
+            </div>
+          </>
+        )}
       </section>
     </PlaybackProvider>
   );
 }
 
+type RecordingProps = { id: string; title: string; stay: boolean; isOwner: boolean };
+
 /** `stay` keeps the player in view while the user scrolls through the text. */
-async function Recording({ id, title, stay }: { id: string; title: string; stay: boolean }) {
+async function Recording({ id, title, stay, isOwner }: RecordingProps) {
   const links = await getPlayerLinks(id);
   if (!links) {
     return <p className="card error">We can&apos;t load the recording right now.</p>;
@@ -112,7 +147,7 @@ async function Recording({ id, title, stay }: { id: string; title: string; stay:
   return (
     <section className={`card stack ${stay ? "sticky-player" : ""}`} aria-label="Recording">
       <Player title={title} initialLinks={links} getLinks={getPlayerLinks.bind(null, id)}>
-        {!stay && (
+        {!stay && isOwner && (
           <a className="button secondary" href={`/files/${id}/download`}>
             Download recording
           </a>

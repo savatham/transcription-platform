@@ -13,6 +13,8 @@ import type { NamesResult } from "./[id]/speakers";
 import type { TextChange, Transcription } from "./[id]/text";
 import { progressOf } from "./status";
 
+const GONE = "This file was deleted, or is no longer shared with you.";
+
 type Upload = components["schemas"]["UploadResponse"];
 
 /** Asks where to send a file. The browser then sends it straight to the storage. */
@@ -87,7 +89,7 @@ export async function saveText(id: string, change: TextChange): Promise<SaveResu
       const newer = await loadTranscription(id);
       if (newer) result = { newer };
     }
-    if (response.status === 404) result = { gone: error.error.message };
+    if (response.status === 404) result = { gone: GONE };
     // Signing in again, in another tab, also lets it go on.
     const temporary = response.status >= 500 || response.status === 401;
     result ??= { error: error.error.message, temporary };
@@ -99,7 +101,7 @@ export async function saveText(id: string, change: TextChange): Promise<SaveResu
 /** The newest text, when it was changed somewhere else. Null if that does not work right now. */
 export async function loadText(id: string): Promise<Transcription | { gone: string } | null> {
   try {
-    return (await loadTranscription(id)) ?? { gone: "This file was deleted." };
+    return (await loadTranscription(id)) ?? { gone: GONE };
   } catch {
     return null;
   }
@@ -124,7 +126,7 @@ export async function saveNames(
       const newer = (await loadTranscription(id))?.speakers;
       if (newer) result = { newer };
     }
-    if (response.status === 404) result = { gone: error.error.message };
+    if (response.status === 404) result = { gone: GONE };
     // Signing in again, in another tab, also lets it go on.
     const temporary = response.status >= 500 || response.status === 401;
     result ??= { error: error.error.message, temporary };

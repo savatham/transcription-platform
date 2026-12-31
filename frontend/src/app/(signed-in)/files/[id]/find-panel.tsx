@@ -2,7 +2,9 @@ import type { Editor } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
 import type { KeyboardEvent } from "react";
 
-export function FindPanel({ editor, onClose }: { editor: Editor; onClose: () => void }) {
+type Props = { editor: Editor; canReplace: boolean; onClose: () => void };
+
+export function FindPanel({ editor, canReplace, onClose }: Props) {
   const { count, current } = useEditorState({
     editor,
     selector: ({ editor }) => {
@@ -25,7 +27,7 @@ export function FindPanel({ editor, onClose }: { editor: Editor; onClose: () => 
   };
 
   return (
-    <div className="tools find" role="search" aria-label="Find and replace">
+    <div className="tools find" role="search" aria-label={canReplace ? "Find and replace" : "Find"}>
       <input
         id="find"
         aria-label="Find"
@@ -34,11 +36,13 @@ export function FindPanel({ editor, onClose }: { editor: Editor; onClose: () => 
         onChange={(event) => editor.commands.setSearchTerm(event.target.value)}
         onKeyDown={onKeyDown}
       />
-      <input
-        aria-label="Replace with"
-        placeholder="Replace with"
-        onChange={(event) => editor.commands.setReplaceTerm(event.target.value)}
-      />
+      {canReplace && (
+        <input
+          aria-label="Replace with"
+          placeholder="Replace with"
+          onChange={(event) => editor.commands.setReplaceTerm(event.target.value)}
+        />
+      )}
       <label>
         <input
           type="checkbox"
@@ -60,12 +64,17 @@ export function FindPanel({ editor, onClose }: { editor: Editor; onClose: () => 
       <button type="button" className="tool" onClick={() => go("next")}>
         Next
       </button>
-      <button type="button" className="tool" onClick={() => editor.commands.replace()}>
-        Replace
-      </button>
-      <button type="button" className="tool" onClick={() => editor.commands.replaceAll()}>
-        Replace all
-      </button>
+      {canReplace && (
+        <>
+          {" "}
+          <button type="button" className="tool" onClick={() => editor.commands.replace()}>
+            Replace
+          </button>
+          <button type="button" className="tool" onClick={() => editor.commands.replaceAll()}>
+            Replace all
+          </button>
+        </>
+      )}
       <button type="button" className="tool" onClick={onClose}>
         Close
       </button>

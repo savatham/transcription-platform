@@ -5,6 +5,7 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added
+- Share a file with other people who have an account, to read it or also to correct it, with a last day if you like. They find it under "Shared with me".
 - Transcription minutes: every account has 10 free ones. The cost is shown before a transcription starts, and minutes come back if it fails. For trying the app, more can be bought on a payment page with sample cards and no real money (`TEST_PAYMENTS=true`). A daily limit for the whole site keeps the costs in check.
 - Name the speakers of a transcript. The names also appear in downloads.
 - Correct a transcript as in a word processor: type anywhere, split and join paragraphs, find and replace, and give paragraphs to another speaker. Changes save by themselves, can be undone, and keep the words in time with the sound. The original text can always be restored.

@@ -1,9 +1,10 @@
 import { useRef } from "react";
 
-import { SHORTCUTS } from "./shortcuts";
+import { EDITING_SHORTCUTS, SHORTCUTS } from "./shortcuts";
 import { Tool } from "./tool";
 
-export function ShortcutsButton() {
+export function ShortcutsButton({ canEdit }: { canEdit: boolean }) {
+  const shortcuts = canEdit ? [...SHORTCUTS, ...EDITING_SHORTCUTS] : SHORTCUTS;
   const dialog = useRef<HTMLDialogElement>(null);
   return (
     <>
@@ -12,7 +13,7 @@ export function ShortcutsButton() {
         <div className="stack">
           <h2 id="shortcuts">Shortcuts</h2>
           <dl className="details">
-            {SHORTCUTS.map(([keys, meaning]) => (
+            {shortcuts.map(([keys, meaning]) => (
               <div key={keys} className="shortcut">
                 <dt>
                   <kbd>{keys}</kbd>

@@ -14,7 +14,7 @@ The person who checks a transcript is not always the one who uploaded it. Record
 - **A share belongs to an email address.** If it has no account, it is stored and listed all the same, so nobody can find out who has one. It gives no access, also not to an account made later: an address could belong to somebody else by then. The owner can share again, and that is not recorded, because the history would tell.
 - **An end date is checked in every query,** so access ends by itself.
 - **One account can invite 20 times an hour** (`INVITATIONS_PER_HOUR`), and change existing shares 200 times. Taking access away always works.
-- **Guests do not see the original file name or number.** The title starts as the file name, so the share window must show which name people will see.
+- **Guests do not see the original file name or number.** The title starts as the file name, so the share window shows which name people will see.
 - **Every change is recorded** in `file_events`, which goes together with the file.
 
 ## Consequences

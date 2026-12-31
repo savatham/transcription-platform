@@ -4,10 +4,18 @@ import { type Progress, progressOf } from "./status";
 
 export type PageQuery = { limit: number; offset: number };
 
-/** One page of the list with each file's progress. Null if the API does not answer as expected. */
-export async function loadFiles(query: PageQuery) {
+export type ListedFile = NonNullable<Awaited<ReturnType<typeof loadFiles>>>["items"][number];
+
+/**
+ * One page of the user's own files, or of those that others share with them, with each file's
+ * progress. Null if the API does not answer as expected.
+ */
+export async function loadFiles(
+  query: PageQuery,
+  list: "/api/v1/files" | "/api/v1/files/shared" = "/api/v1/files",
+) {
   const api = await getApiClient();
-  const { data: files } = await api.GET("/api/v1/files", { params: { query } });
+  const { data: files } = await api.GET(list, { params: { query } });
   if (!files) return null;
   if (files.items.length === 0) return { total: files.total, items: [] };
 

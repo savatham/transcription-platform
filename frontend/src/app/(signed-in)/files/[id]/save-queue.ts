@@ -106,6 +106,11 @@ export class SaveQueue {
   #running: Promise<void> | null = null;
   #isPaused = false;
   #isClosed = false;
+
+  get isClosed() {
+    return this.#isClosed;
+  }
+
   #next: ReturnType<typeof setTimeout> | undefined;
   #saveBy: number | null = null;
   #retryAfter = FIRST_RETRY_MS;
@@ -477,10 +482,14 @@ const queues = new Map<string, SaveQueue>();
  * One for each file for as long as the tab is open. Saving then goes on when the user moves to
  * another page, and coming back never shows an older text.
  */
-export function queueFor(fileId: string, api: Api): SaveQueue {
+export function queueFor(fileId: string, api: Api, canEdit: boolean): SaveQueue {
   // On the server, one map would be shared by all users.
   if (typeof window === "undefined") return new SaveQueue(api);
-  const queue = queues.get(fileId) ?? new SaveQueue(api);
+  let queue = queues.get(fileId);
+  // Somebody who may only read now must not take their own unsaved text for the real one.
+  if (!canEdit) queue?.close();
+  // It can be closed although the file is there: access was taken away and given back.
+  if (!queue || queue.isClosed) queue = new SaveQueue(api);
   queues.set(fileId, queue);
   return queue;
 }

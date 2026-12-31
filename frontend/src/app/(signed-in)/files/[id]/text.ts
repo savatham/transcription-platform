@@ -1,5 +1,8 @@
 import type { components } from "@/lib/api/schema";
 
+/** What the user may do with a file. */
+export type Access = components["schemas"]["FileResponse"]["access"];
+
 export type Transcription = components["schemas"]["TranscriptionResponse"];
 export type Segment = components["schemas"]["SegmentResponse"];
 export type TextChange = components["schemas"]["TextChange"];
