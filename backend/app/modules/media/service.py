@@ -3,6 +3,7 @@
 import unicodedata
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import NoReturn
 from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
@@ -13,6 +14,7 @@ from app.integrations.storage import Storage, UploadLink
 from app.modules.accounts.service import next_file_number
 from app.modules.jobs.service import enqueue
 from app.modules.media import repository
+from app.modules.media.access import Access
 from app.modules.media.formats import BYTES_NEEDED, CONTENT_TYPES, content_matches, find_type
 from app.modules.media.models import FileStatus, MediaFile
 from app.modules.media.preparation import JOB_KIND
@@ -56,6 +58,13 @@ class FileNotFound(AppError):
     status, code, message = 404, "file_not_found", "File not found."
 
 
+class NotAllowed(AppError):
+    """Only for people who may see the file. For all others it does not exist."""
+
+    status, code = 403, "not_allowed"
+    message = "The owner of this file has not allowed you to do this."
+
+
 def start_upload(
     db: Session, storage: Storage, settings: Settings, owner_id: UUID, filename: str, size: int
 ) -> tuple[UUID, UploadLink]:
@@ -85,9 +94,9 @@ def start_upload(
 
 def finish_upload(db: Session, storage: Storage, owner_id: UUID, id: UUID) -> MediaFile:
     """Add what arrived to the user's files, and have the worker check it. Safe to repeat."""
-    file = repository.find_file(db, owner_id, id)
+    file = repository.find_file(db, owner_id, id, Access.OWNER)
     if file is None:
-        raise FileNotFound
+        refuse(db, owner_id, id)
     if file.uploaded_at is not None:
         return file
 
@@ -99,7 +108,7 @@ def finish_upload(db: Session, storage: Storage, owner_id: UUID, id: UUID) -> Me
     if start is None:
         raise UploadNotFinished
 
-    file = repository.lock_file(db, owner_id, id)
+    file = repository.lock_file(db, owner_id, id, Access.OWNER)
     if file is None:
         raise FileNotFound
     if file.uploaded_at is not None:  # a repeated request was faster
@@ -127,29 +136,40 @@ class FileLinks:
     download_url: str | None
 
 
-def find_file(db: Session, owner_id: UUID, id: UUID) -> MediaFile:
-    file = repository.find_file(db, owner_id, id)
+def find_file(db: Session, user_id: UUID, id: UUID, needed: Access) -> MediaFile:
+    file = repository.find_file(db, user_id, id, needed)
     if file is None or file.status == FileStatus.UPLOADING:
-        raise FileNotFound
+        refuse(db, user_id, id)
     return file
 
 
-def lock_file(db: Session, owner_id: UUID, id: UUID) -> MediaFile:
+def lock_file(db: Session, user_id: UUID, id: UUID, needed: Access) -> MediaFile:
     """Keep the file from being changed or deleted until the caller commits."""
-    file = repository.lock_file(db, owner_id, id)
+    file = repository.lock_file(db, user_id, id, needed)
     if file is None or file.status == FileStatus.UPLOADING:
-        raise FileNotFound
+        refuse(db, user_id, id)
     return file
 
 
-def create_links(db: Session, storage: Storage, owner_id: UUID, id: UUID) -> FileLinks:
+def refuse(db: Session, user_id: UUID, id: UUID) -> NoReturn:
+    """Someone who has no access at all must not learn that the file exists."""
+    file = repository.find_file(db, user_id, id, Access.VIEWER)
+    if file is None or file.owner_id == user_id:
+        raise FileNotFound
+    raise NotAllowed
+
+
+def create_links(db: Session, storage: Storage, user_id: UUID, id: UUID) -> FileLinks:
     """There is nothing to play or download until the file is ready."""
-    file = find_file(db, owner_id, id)
+    file = find_file(db, user_id, id, Access.VIEWER)
     if file.status != FileStatus.READY or file.prepared_key is None:
         return FileLinks(None, None, None)
+    sound_url = storage.create_download_link(file.prepared_key)
+    if file.owner_id != user_id:  # the original, which a video plays from, is only for its owner
+        return FileLinks(sound_url, None, None)
     is_video = file.content_type.startswith("video/")
     return FileLinks(
-        sound_url=storage.create_download_link(file.prepared_key),
+        sound_url=sound_url,
         video_url=storage.create_download_link(file.storage_key) if is_video else None,
         download_url=storage.create_download_link(file.storage_key, file.original_filename),
     )
@@ -159,16 +179,16 @@ def rename_file(db: Session, owner_id: UUID, id: UUID, title: str) -> MediaFile:
     title = _clean_text(title)
     if not title:
         raise InvalidTitle
-    file = lock_file(db, owner_id, id)
+    file = lock_file(db, owner_id, id, Access.OWNER)
     file.title = title
     return _commit(db, file)
 
 
 def delete_file(db: Session, owner_id: UUID, id: UUID) -> None:
     """Hide the file at once and have the worker delete what is stored. Also cancels an upload."""
-    file = repository.lock_file(db, owner_id, id)
+    file = repository.lock_file(db, owner_id, id, Access.OWNER)
     if file is None:
-        raise FileNotFound
+        refuse(db, owner_id, id)
     file.status = FileStatus.DELETED
     schedule_removal(db, file)
     db.commit()

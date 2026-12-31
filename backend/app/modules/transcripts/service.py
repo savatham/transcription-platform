@@ -4,6 +4,7 @@ import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from threading import BoundedSemaphore
+from typing import NoReturn
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -11,8 +12,9 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.modules.jobs.service import enqueue, is_unfinished
+from app.modules.media.access import Access
 from app.modules.media.models import FileStatus
-from app.modules.media.service import find_file, lock_file
+from app.modules.media.service import NotAllowed, find_file, lock_file
 from app.modules.minutes.service import charge
 from app.modules.transcripts import editing, repository
 from app.modules.transcripts.documents import (
@@ -85,10 +87,10 @@ _WAIT_SECONDS = 5  # the frontend gives up after 10
 def start(db: Session, settings: Settings, owner_id: UUID, file_id: UUID) -> Transcription:
     """Start, or try again after a failure, and take the minutes. Repeating it changes nothing."""
     # The lock makes a second request wait until the first one has been saved.
-    file = lock_file(db, owner_id, file_id)
+    file = lock_file(db, owner_id, file_id, Access.OWNER)
     if file.status != FileStatus.READY or file.duration_seconds is None:
         raise FileNotReady
-    transcription = repository.find_for_file(db, owner_id, file_id)
+    transcription = repository.find_for_file(db, owner_id, file_id, Access.OWNER)
     if transcription is None:
         transcription = Transcription(media_file_id=file_id)
         repository.add(db, transcription)
@@ -115,15 +117,17 @@ def start(db: Session, settings: Settings, owner_id: UUID, file_id: UUID) -> Tra
     return transcription
 
 
-def list_for_files(db: Session, owner_id: UUID, file_ids: list[UUID]) -> list[Transcription]:
-    """Leaves out files without a transcription, and files that are not this user's."""
-    return repository.list_for_files(db, owner_id, file_ids)
+def list_for_files(db: Session, user_id: UUID, file_ids: list[UUID]) -> list[Transcription]:
+    """Leaves out files without a transcription, and files that this user has no access to."""
+    return repository.list_for_files(db, user_id, file_ids)
 
 
-def read(db: Session, owner_id: UUID, file_id: UUID) -> CurrentTranscript:
-    transcription = repository.find_for_file(db, owner_id, file_id)
+def read(
+    db: Session, user_id: UUID, file_id: UUID, needed: Access = Access.VIEWER
+) -> CurrentTranscript:
+    transcription = repository.find_for_file(db, user_id, file_id, needed)
     if transcription is None:
-        raise TranscriptionNotFound
+        _refuse(db, user_id, file_id)
     paragraphs, has_changed_text = current_text(db, transcription)
     return CurrentTranscript(
         transcription,
@@ -131,6 +135,20 @@ def read(db: Session, owner_id: UUID, file_id: UUID) -> CurrentTranscript:
         speakers_of(transcription, [paragraph.speaker for paragraph in paragraphs]),
         is_edited=has_changed_text or bool(transcription.speaker_names),
     )
+
+
+def _lock(db: Session, user_id: UUID, file_id: UUID, needed: Access) -> Transcription:
+    transcription = repository.lock_for_file(db, user_id, file_id, needed)
+    if transcription is None:
+        _refuse(db, user_id, file_id)
+    return transcription
+
+
+def _refuse(db: Session, user_id: UUID, file_id: UUID) -> NoReturn:
+    """Someone who has no access at all must not learn that there is a transcript."""
+    if repository.find_for_file(db, user_id, file_id, Access.VIEWER) is None:
+        raise TranscriptionNotFound
+    raise NotAllowed
 
 
 def change_text(
@@ -142,9 +160,7 @@ def change_text(
 ) -> Saved:
     """Correct, add and remove paragraphs. Safe to repeat if the answer got lost."""
     # Locked, so that changes from several tabs are made one after the other.
-    transcription = repository.lock_for_file(db, user_id, file_id)
-    if transcription is None:
-        raise TranscriptionNotFound
+    transcription = _lock(db, user_id, file_id, Access.EDITOR)
     if transcription.status != TranscriptionStatus.TRANSCRIBED:
         raise TranscriptNotReady
     saved = editing.save(db, transcription, user_id, changes, removals)
@@ -160,12 +176,10 @@ def speakers_of(transcription: Transcription, numbers: Collection[int]) -> Speak
 
 
 def rename_speakers(
-    db: Session, owner_id: UUID, file_id: UUID, names: Mapping[int, str | None], version: int
+    db: Session, user_id: UUID, file_id: UUID, names: Mapping[int, str | None], version: int
 ) -> Speakers:
     """Name speakers, or take their names away. Safe to repeat if the answer got lost."""
-    transcription = repository.lock_for_file(db, owner_id, file_id)
-    if transcription is None:
-        raise TranscriptionNotFound
+    transcription = _lock(db, user_id, file_id, Access.EDITOR)
     # Someone who was just added may not be in the saved text yet.
     paragraphs, _ = current_text(db, transcription)
     numbers = {*names, *(paragraph.speaker for paragraph in paragraphs)}
@@ -186,9 +200,7 @@ def rename_speakers(
 
 def restore_original(db: Session, owner_id: UUID, file_id: UUID) -> None:
     """Drop all corrections and names. Safe to repeat."""
-    transcription = repository.lock_for_file(db, owner_id, file_id)
-    if transcription is None:
-        raise TranscriptionNotFound
+    transcription = _lock(db, owner_id, file_id, Access.OWNER)
     repository.remove_paragraphs(db, transcription.id)
     # Also if there was nothing to remove: a first correction may still be on its way.
     transcription.text_version += 1
@@ -200,7 +212,7 @@ def restore_original(db: Session, owner_id: UUID, file_id: UUID) -> None:
 
 def create_document(
     db: Session,
-    owner_id: UUID,
+    user_id: UUID,
     file_id: UUID,
     format: DocumentFormat,
     *,
@@ -208,11 +220,11 @@ def create_document(
     times: bool,
 ) -> tuple[str, bytes]:
     """Return the name and the content of a file to download."""
-    current = read(db, owner_id, file_id)
+    current = read(db, user_id, file_id, Access.EDITOR)
     transcription = current.transcription
     if transcription.status != TranscriptionStatus.TRANSCRIBED:
         raise TranscriptNotReady
-    file = find_file(db, owner_id, file_id)
+    file = find_file(db, user_id, file_id, Access.EDITOR)
     if file.uploaded_at is None:
         raise RuntimeError("A transcribed file has no upload time")
     labels = current.speakers.labels()

@@ -1,11 +1,20 @@
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, computed_field
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    computed_field,
+)
 
 from app.core.config import FileType
 from app.core.text import complete_text
+from app.modules.media.access import Access
+from app.modules.media.sharing import OpenedFile, Role
 from app.modules.minutes.rounding import minutes_for
 
 
@@ -28,13 +37,15 @@ class UploadResponse(BaseModel):
     upload_headers: dict[str, str]
 
 
-class FileResponse(BaseModel):
+class _FileDetails(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
-    number: Annotated[int, Field(description="1, 2, 3 and so on for each user")]
+    number: Annotated[
+        int | None, Field(description="1, 2, 3 and so on for each owner. Only for the owner")
+    ]
     title: str
-    original_filename: str
+    original_filename: Annotated[str | None, Field(description="Only for the owner")]
     size_bytes: int
     uploaded_at: datetime
     status: Literal["checking", "ready", "refused"]
@@ -45,6 +56,29 @@ class FileResponse(BaseModel):
     @property
     def transcription_minutes(self) -> int | None:
         return None if self.duration_seconds is None else minutes_for(self.duration_seconds)
+
+
+class FileResponse(_FileDetails):
+    access: Annotated[
+        Literal["viewer", "editor", "owner"],
+        Field(description="What you may do: read, also correct and download, or everything"),
+    ]
+    shared_by: Annotated[str | None, Field(description="The owner's email. Null if it is yours")]
+    shared_until: Annotated[datetime | None, Field(description="Null if there is no end")]
+
+    @classmethod
+    def of(cls, opened: OpenedFile) -> Self:
+        details = _FileDetails.model_validate(opened.file).model_dump()
+        if opened.access is not Access.OWNER:
+            # They would tell more than the owner sees when sharing: another name of the file, and
+            # how many files there are.
+            details["original_filename"] = details["number"] = None
+        return cls(
+            **details,
+            access=opened.access.value,
+            shared_by=opened.shared_by,
+            shared_until=opened.shared_until,
+        )
 
 
 class FileList(BaseModel):
@@ -65,4 +99,26 @@ class FileLinksResponse(BaseModel):
     video_url: Annotated[
         str | None, Field(description="The original, if it is a video. Not every browser plays all")
     ]
-    download_url: str | None
+    download_url: Annotated[str | None, Field(description="The original. Only for the owner")]
+
+
+class ShareRequest(BaseModel):
+    email: Annotated[str, Field(max_length=254)]
+    role: Role
+    expires_at: Annotated[AwareDatetime | None, Field(description="Null for no end")] = None
+
+
+class ShareResponse(BaseModel):
+    """Looks the same whether or not the address has an account."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    email: str
+    role: Role
+    expires_at: datetime | None
+    created_at: datetime
+
+
+class ShareList(BaseModel):
+    items: list[ShareResponse]

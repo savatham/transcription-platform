@@ -18,7 +18,7 @@ Environment variables only. `.env` is gitignored; `.env.example` has names and p
 - Before real audio goes to Deepgram, confirm its data handling (retention, region, model-training use, DPA) meets your obligations, and record the decision in an ADR.
 
 ## 4. Application security
-- Authentication on every route unless explicitly public; object-level authorisation in services.
+- Authentication on every route unless explicitly public; object-level authorisation inside every query, decided in one place (`media/access.py`). Add each new route about a file to the list in `test_sharing.py`.
 - Validate all input at the edge. Uploads: allow-list types, enforce size limits, sniff content, generate storage keys server-side, never trust filenames, consider malware scanning for enterprise use.
 - Parameterised queries only. Output encoding handled by the framework; no `dangerouslySetInnerHTML` without sanitisation.
 - Rate limit uploads and job creation (also protects ASR spend).

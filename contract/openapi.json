@@ -579,12 +579,74 @@
         }
       }
     },
+    "/api/v1/files/shared": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Files that others share with you",
+        "operationId": "list_shared_files_api_v1_files_shared_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000,
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Any error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/files/{file_id}": {
       "get": {
         "tags": [
           "files"
         ],
-        "summary": "One of your files",
+        "summary": "A file of yours, or shared with you",
         "operationId": "get_file_api_v1_files__file_id__get",
         "security": [
           {
@@ -756,6 +818,162 @@
                 }
               }
             }
+          },
+          "default": {
+            "description": "Any error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/files/{file_id}/shares": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Whom your file is shared with",
+        "operationId": "list_shares_api_v1_files__file_id__shares_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "File Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Any error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Share your file, or change how it is shared with someone. Safe to repeat",
+        "description": "The answer does not tell whether the address has an account. Without one, nobody gets access, also not by signing up later.",
+        "operationId": "share_file_api_v1_files__file_id__shares_post",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "File Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Any error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/files/{file_id}/shares/{share_id}": {
+      "delete": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Stop sharing your file with someone. Safe to repeat",
+        "operationId": "stop_sharing_api_v1_files__file_id__shares__share_id__delete",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "File Id"
+            }
+          },
+          {
+            "name": "share_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Share Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "default": {
             "description": "Any error",
@@ -1414,7 +1632,8 @@
                 "type": "null"
               }
             ],
-            "title": "Download Url"
+            "title": "Download Url",
+            "description": "The original. Only for the owner"
           }
         },
         "type": "object",
@@ -1455,17 +1674,32 @@
             "title": "Id"
           },
           "number": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Number",
-            "description": "1, 2, 3 and so on for each user"
+            "description": "1, 2, 3 and so on for each owner. Only for the owner"
           },
           "title": {
             "type": "string",
             "title": "Title"
           },
           "original_filename": {
-            "type": "string",
-            "title": "Original Filename"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Filename",
+            "description": "Only for the owner"
           },
           "size_bytes": {
             "type": "integer",
@@ -1509,6 +1743,41 @@
             "title": "Duration Seconds",
             "description": "Known once the file is ready"
           },
+          "access": {
+            "type": "string",
+            "enum": [
+              "viewer",
+              "editor",
+              "owner"
+            ],
+            "title": "Access",
+            "description": "What you may do: read, also correct and download, or everything"
+          },
+          "shared_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shared By",
+            "description": "The owner's email. Null if it is yours"
+          },
+          "shared_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shared Until",
+            "description": "Null if there is no end"
+          },
           "transcription_minutes": {
             "anyOf": [
               {
@@ -1534,6 +1803,9 @@
           "status",
           "problem",
           "duration_seconds",
+          "access",
+          "shared_by",
+          "shared_until",
           "transcription_minutes"
         ],
         "title": "FileResponse"
@@ -1879,6 +2151,106 @@
         ],
         "title": "SegmentResponse",
         "description": "A paragraph, as it was corrected."
+      },
+      "ShareList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ShareResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "ShareList"
+      },
+      "ShareRequest": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "title": "Email"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "viewer",
+              "editor"
+            ],
+            "title": "Role"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At",
+            "description": "Null for no end"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "role"
+        ],
+        "title": "ShareRequest"
+      },
+      "ShareResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "viewer",
+              "editor"
+            ],
+            "title": "Role"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "role",
+          "expires_at",
+          "created_at"
+        ],
+        "title": "ShareResponse",
+        "description": "Looks the same whether or not the address has an account."
       },
       "SignUpConfirmation": {
         "properties": {

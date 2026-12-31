@@ -1,6 +1,7 @@
 """All database access for transcripts. The caller commits.
 
-Every query for a user needs the owner, so nobody can reach another user's transcript.
+Every query for a user says what access it needs, so nobody can reach a transcript that is not
+shared with them.
 """
 
 from collections.abc import Collection
@@ -9,6 +10,7 @@ from uuid import UUID
 from sqlalchemy import Select, delete, select
 from sqlalchemy.orm import Session, defer, undefer
 
+from app.modules.media.access import Access, allows
 from app.modules.media.models import FileStatus, MediaFile
 from app.modules.transcripts.models import (
     Paragraph,
@@ -23,25 +25,29 @@ def add(db: Session, transcription: Transcription) -> None:
     db.flush()
 
 
-def _of_user(owner_id: UUID) -> Select[Transcription]:
+def _for_user(user_id: UUID, needed: Access) -> Select[Transcription]:
     return (
         select(Transcription)
         .join(MediaFile, MediaFile.id == Transcription.media_file_id)
-        .where(MediaFile.owner_id == owner_id, MediaFile.status == FileStatus.READY)
+        .where(allows(user_id, needed), MediaFile.status == FileStatus.READY)
     )
 
 
-def list_for_files(db: Session, owner_id: UUID, file_ids: Collection[UUID]) -> list[Transcription]:
-    query = _of_user(owner_id).where(Transcription.media_file_id.in_(file_ids))
+def list_for_files(db: Session, user_id: UUID, file_ids: Collection[UUID]) -> list[Transcription]:
+    query = _for_user(user_id, Access.VIEWER).where(Transcription.media_file_id.in_(file_ids))
     return list(db.scalars(query))
 
 
-def find_for_file(db: Session, owner_id: UUID, file_id: UUID) -> Transcription | None:
-    return db.scalar(_of_user(owner_id).where(Transcription.media_file_id == file_id))
+def find_for_file(
+    db: Session, user_id: UUID, file_id: UUID, needed: Access
+) -> Transcription | None:
+    return db.scalar(_for_user(user_id, needed).where(Transcription.media_file_id == file_id))
 
 
-def lock_for_file(db: Session, owner_id: UUID, file_id: UUID) -> Transcription | None:
-    query = _of_user(owner_id).where(Transcription.media_file_id == file_id)
+def lock_for_file(
+    db: Session, user_id: UUID, file_id: UUID, needed: Access
+) -> Transcription | None:
+    query = _for_user(user_id, needed).where(Transcription.media_file_id == file_id)
     return db.scalar(query.with_for_update(of=Transcription))
 
 

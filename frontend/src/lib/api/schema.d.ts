@@ -229,6 +229,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/files/shared": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Files that others share with you */
+        get: operations["list_shared_files_api_v1_files_shared_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/files/{file_id}": {
         parameters: {
             query?: never;
@@ -236,7 +253,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One of your files */
+        /** A file of yours, or shared with you */
         get: operations["get_file_api_v1_files__file_id__get"];
         put?: never;
         post?: never;
@@ -260,6 +277,44 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/{file_id}/shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whom your file is shared with */
+        get: operations["list_shares_api_v1_files__file_id__shares_get"];
+        put?: never;
+        /**
+         * Share your file, or change how it is shared with someone. Safe to repeat
+         * @description The answer does not tell whether the address has an account. Without one, nobody gets access, also not by signing up later.
+         */
+        post: operations["share_file_api_v1_files__file_id__shares_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/{file_id}/shares/{share_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Stop sharing your file with someone. Safe to repeat */
+        delete: operations["stop_sharing_api_v1_files__file_id__shares__share_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -467,7 +522,10 @@ export interface components {
              * @description The original, if it is a video. Not every browser plays all
              */
             video_url: string | null;
-            /** Download Url */
+            /**
+             * Download Url
+             * @description The original. Only for the owner
+             */
             download_url: string | null;
         };
         /** FileList */
@@ -486,13 +544,16 @@ export interface components {
             id: string;
             /**
              * Number
-             * @description 1, 2, 3 and so on for each user
+             * @description 1, 2, 3 and so on for each owner. Only for the owner
              */
-            number: number;
+            number: number | null;
             /** Title */
             title: string;
-            /** Original Filename */
-            original_filename: string;
+            /**
+             * Original Filename
+             * @description Only for the owner
+             */
+            original_filename: string | null;
             /** Size Bytes */
             size_bytes: number;
             /**
@@ -515,6 +576,22 @@ export interface components {
              * @description Known once the file is ready
              */
             duration_seconds: number | null;
+            /**
+             * Access
+             * @description What you may do: read, also correct and download, or everything
+             * @enum {string}
+             */
+            access: "viewer" | "editor" | "owner";
+            /**
+             * Shared By
+             * @description The owner's email. Null if it is yours
+             */
+            shared_by: string | null;
+            /**
+             * Shared Until
+             * @description Null if there is no end
+             */
+            shared_until: string | null;
             /**
              * Transcription Minutes
              * @description What transcribing it costs. Known once the file is ready
@@ -680,6 +757,51 @@ export interface components {
             end_seconds: number;
             /** Words */
             words: components["schemas"]["WordResponse"][];
+        };
+        /** ShareList */
+        ShareList: {
+            /** Items */
+            items: components["schemas"]["ShareResponse"][];
+        };
+        /** ShareRequest */
+        ShareRequest: {
+            /** Email */
+            email: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "viewer" | "editor";
+            /**
+             * Expires At
+             * @description Null for no end
+             */
+            expires_at?: string | null;
+        };
+        /**
+         * ShareResponse
+         * @description Looks the same whether or not the address has an account.
+         */
+        ShareResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Email */
+            email: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "viewer" | "editor";
+            /** Expires At */
+            expires_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         /** SignUpConfirmation */
         SignUpConfirmation: {
@@ -1382,6 +1504,38 @@ export interface operations {
             };
         };
     };
+    list_shared_files_api_v1_files_shared_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileList"];
+                };
+            };
+            /** @description Any error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     get_file_api_v1_files__file_id__get: {
         parameters: {
             query?: never;
@@ -1496,6 +1650,102 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["FileLinksResponse"];
                 };
+            };
+            /** @description Any error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_shares_api_v1_files__file_id__shares_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareList"];
+                };
+            };
+            /** @description Any error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    share_file_api_v1_files__file_id__shares_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShareRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareResponse"];
+                };
+            };
+            /** @description Any error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    stop_sharing_api_v1_files__file_id__shares__share_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+                share_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Any error */
             default: {

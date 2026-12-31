@@ -1,5 +1,6 @@
 """All database access for accounts. The caller commits."""
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
@@ -12,6 +13,11 @@ from app.modules.accounts.models import EmailVerification, SignInAttempt, SignIn
 
 def find_user_by_email(db: Session, email: str) -> User | None:
     return db.scalar(select(User).where(User.email == email))
+
+
+def find_emails(db: Session, user_ids: Collection[UUID]) -> dict[UUID, str]:
+    rows = db.execute(select(User.id, User.email).where(User.id.in_(user_ids)))
+    return {row.id: row.email for row in rows}
 
 
 def lock_user(db: Session, email: str) -> User | None:

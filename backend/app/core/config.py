@@ -81,6 +81,9 @@ class Settings(BaseSettings):
     # What one account can add that way in one day (UTC).
     daily_test_minutes: int = Field(default=120, ge=0)
 
+    # How often one account can share a file with someone, so that nobody can flood or probe others.
+    invitations_per_hour: int = Field(default=20, ge=1)
+
     # Any S3-compatible storage. Blank addresses mean Amazon S3 itself, and blank keys mean the
     # identity of the machine the app runs on.
     s3_endpoint_url: str = "http://127.0.0.1:8333"

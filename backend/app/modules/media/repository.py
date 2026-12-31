@@ -1,14 +1,23 @@
 """All database access for uploaded files. The caller commits.
 
-Every query for a user needs the owner, so nobody can reach another user's file.
+Every query for a user says what access it needs, so nobody can reach a file that is not shared
+with them.
 """
 
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
-from app.modules.media.models import FileStatus, MediaFile
+from app.modules.media.access import Access, allows, is_shared_with
+from app.modules.media.models import (
+    FileEvent,
+    FileEventAction,
+    FileShare,
+    FileStatus,
+    MediaFile,
+)
 
 HIDDEN = (FileStatus.UPLOADING, FileStatus.DELETED)
 
@@ -18,19 +27,17 @@ def add_file(db: Session, file: MediaFile) -> None:
     db.flush()
 
 
-def _of_user(owner_id: UUID) -> Select[MediaFile]:
-    return select(MediaFile).where(
-        MediaFile.owner_id == owner_id, MediaFile.status != FileStatus.DELETED
-    )
+def _for_user(user_id: UUID, needed: Access) -> Select[MediaFile]:
+    return select(MediaFile).where(allows(user_id, needed), MediaFile.status != FileStatus.DELETED)
 
 
-def find_file(db: Session, owner_id: UUID, id: UUID) -> MediaFile | None:
-    return db.scalar(_of_user(owner_id).where(MediaFile.id == id))
+def find_file(db: Session, user_id: UUID, id: UUID, needed: Access) -> MediaFile | None:
+    return db.scalar(_for_user(user_id, needed).where(MediaFile.id == id))
 
 
-def lock_file(db: Session, owner_id: UUID, id: UUID) -> MediaFile | None:
+def lock_file(db: Session, user_id: UUID, id: UUID, needed: Access) -> MediaFile | None:
     """Read the file afresh and keep others from changing it until the caller commits."""
-    query = _of_user(owner_id).where(MediaFile.id == id)
+    query = _for_user(user_id, needed).where(MediaFile.id == id)
     return db.scalar(query.with_for_update(), execution_options={"populate_existing": True})
 
 
@@ -71,3 +78,83 @@ def list_uploaded(
     )
     total = db.scalars(select(func.count()).select_from(MediaFile).where(*mine)).one()
     return list(db.scalars(page)), total
+
+
+def list_shared(
+    db: Session, user_id: UUID, limit: int, offset: int
+) -> tuple[list[tuple[MediaFile, FileShare]], int]:
+    """Files of others that this user has access to now, those shared last first."""
+    shared = (
+        select(MediaFile, FileShare)
+        .join(FileShare, FileShare.media_file_id == MediaFile.id)
+        .where(is_shared_with(user_id), MediaFile.status.not_in(HIDDEN))
+    )
+    page = shared.order_by(FileShare.created_at.desc(), FileShare.id).limit(limit).offset(offset)
+    total = db.scalars(select(func.count()).select_from(shared.subquery())).one()
+    return [(file, share) for file, share in db.execute(page)], total
+
+
+def find_share_with(db: Session, file_id: UUID, user_id: UUID) -> FileShare | None:
+    """How the file is shared with this user now."""
+    return db.scalar(
+        select(FileShare).where(FileShare.media_file_id == file_id, is_shared_with(user_id))
+    )
+
+
+def list_shares(db: Session, file_id: UUID) -> list[FileShare]:
+    query = select(FileShare).where(FileShare.media_file_id == file_id)
+    return list(db.scalars(query.order_by(FileShare.created_at, FileShare.id)))
+
+
+def find_share(db: Session, file_id: UUID, email: str) -> FileShare | None:
+    return db.scalar(
+        select(FileShare).where(FileShare.media_file_id == file_id, FileShare.email == email)
+    )
+
+
+def find_share_by_id(db: Session, file_id: UUID, id: UUID) -> FileShare | None:
+    return db.scalar(
+        select(FileShare).where(FileShare.media_file_id == file_id, FileShare.id == id)
+    )
+
+
+def add_share(db: Session, share: FileShare) -> None:
+    db.add(share)
+    db.flush()
+
+
+def remove_share(db: Session, share: FileShare) -> None:
+    db.delete(share)
+
+
+def add_event(db: Session, event: FileEvent) -> None:
+    db.add(event)
+
+
+def wait_for_turn_to_share(db: Session, owner_id: UUID) -> None:
+    """Until the caller commits, other invitations by this user wait here, so none is miscounted."""
+    key = f"sharing {owner_id}"
+    db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+
+
+def count_events(db: Session, actor_id: UUID, since: datetime) -> int:
+    query = (
+        select(func.count())
+        .select_from(FileEvent)
+        .where(FileEvent.actor_id == actor_id, FileEvent.created_at >= since)
+    )
+    return db.scalars(query).one()
+
+
+def count_invitations(db: Session, owner_id: UUID, since: datetime) -> int:
+    """Also those that were taken back."""
+    query = (
+        select(func.count())
+        .select_from(FileEvent)
+        .where(
+            FileEvent.actor_id == owner_id,
+            FileEvent.action == FileEventAction.SHARED,
+            FileEvent.created_at >= since,
+        )
+    )
+    return db.scalars(query).one()

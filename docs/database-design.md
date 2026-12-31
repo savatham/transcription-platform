@@ -26,6 +26,9 @@ erDiagram
   TRANSCRIPTION ||--o{ REVIEW_EVENT : "is audited by (planned)"
   USER ||--o{ MINUTES_ENTRY : "has as balance"
   MEDIA_FILE |o--o{ MINUTES_ENTRY : "was charged for"
+  MEDIA_FILE ||--o{ FILE_SHARE : "is shared through"
+  USER |o--o{ FILE_SHARE : "has access through"
+  MEDIA_FILE ||--o{ FILE_EVENT : "has as history"
 
   USER ||--o{ SESSION : "signs in with"
   USER { uuid id PK
@@ -108,10 +111,24 @@ erDiagram
     uuid transcription_id "no foreign key: the entry outlives it"
     uuid media_file_id FK "null once the file is gone"
     timestamptz created_at }
+  FILE_SHARE { uuid id PK
+    uuid media_file_id FK "unique together with email"
+    text email "what the owner typed, also without an account"
+    uuid user_id FK "null if the address had no account"
+    text role "viewer or editor"
+    timestamptz expires_at "null for no end" }
+  FILE_EVENT { uuid id PK
+    uuid media_file_id FK
+    uuid actor_id FK "null once that user is gone"
+    text action "shared, changed or removed"
+    text email
+    text role
+    timestamptz expires_at
+    timestamptz created_at }
 ```
 
-Words are stored inside their segment because they are always read and changed together. `segments` always keep what the engine heard. The first correction copies them to `paragraphs`, which are the text from then on ([ADR 0008](decisions/0008-whole-text-editor.md)). A balance of minutes is the sum of `minutes_entries`, which are never changed ([ADR 0009](decisions/0009-minutes.md)). Speaker names belong to the whole transcript ([ADR 0007](decisions/0007-speakers.md)). The text of a deleted file is deleted by the worker within seconds; the `media_files` row follows later.
+Words are stored inside their segment because they are always read and changed together. `segments` always keep what the engine heard. The first correction copies them to `paragraphs`, which are the text from then on ([ADR 0008](decisions/0008-whole-text-editor.md)). A balance of minutes is the sum of `minutes_entries`, which are never changed ([ADR 0009](decisions/0009-minutes.md)). Who a file is shared with, and the history of that, are deleted together with the file ([ADR 0010](decisions/0010-sharing-files.md)). Speaker names belong to the whole transcript ([ADR 0007](decisions/0007-speakers.md)). The text of a deleted file is deleted by the worker within seconds; the `media_files` row follows later.
 
 ## Open questions
-- Ownership model: per user, per team, or per organisation.
+- Teams or organisations as owners. For now a file has one owner, who can share it.
 - Retention periods for audio, transcripts, and audit events.
