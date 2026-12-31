@@ -6,9 +6,14 @@ import { SKIP_SECONDS } from "./shortcuts";
 import { ShortcutsButton } from "./shortcuts-button";
 import { Tool } from "./tool";
 
-type Props = { editor: Editor; player: HTMLMediaElement | null; onFind: () => void };
+type Props = {
+  editor: Editor;
+  canEdit: boolean;
+  player: HTMLMediaElement | null;
+  onFind: () => void;
+};
 
-export function Toolbar({ editor, player, onFind }: Props) {
+export function Toolbar({ editor, canEdit, player, onFind }: Props) {
   const { canUndo, canRedo } = useEditorState({
     editor,
     selector: ({ editor }) => ({ canUndo: editor.can().undo(), canRedo: editor.can().redo() }),
@@ -26,23 +31,33 @@ export function Toolbar({ editor, player, onFind }: Props) {
 
   return (
     <div className="tools" role="toolbar" aria-label="Tools">
+      {canEdit && (
+        <>
+          <Tool
+            name="Undo"
+            keys="Ctrl+Z"
+            shape="undo"
+            aria-disabled={!canUndo}
+            onClick={() => chain().undo().run()}
+          />
+          <Tool
+            name="Redo"
+            keys="Ctrl+Y"
+            shape="redo"
+            aria-disabled={!canRedo}
+            onClick={() => chain().redo().run()}
+          />
+          <span className="divider" />
+          <Tool name="Change speaker" shape="speaker" text="Speaker" onClick={goToSpeaker} />
+        </>
+      )}
       <Tool
-        name="Undo"
-        keys="Ctrl+Z"
-        shape="undo"
-        aria-disabled={!canUndo}
-        onClick={() => chain().undo().run()}
+        name={canEdit ? "Find and replace" : "Find"}
+        keys="Ctrl+F"
+        shape="find"
+        text="Find"
+        onClick={onFind}
       />
-      <Tool
-        name="Redo"
-        keys="Ctrl+Y"
-        shape="redo"
-        aria-disabled={!canRedo}
-        onClick={() => chain().redo().run()}
-      />
-      <span className="divider" />
-      <Tool name="Change speaker" shape="speaker" text="Speaker" onClick={goToSpeaker} />
-      <Tool name="Find and replace" keys="Ctrl+F" shape="find" text="Find" onClick={onFind} />
       <span className="divider" />
       {player && (
         <>
@@ -70,7 +85,7 @@ export function Toolbar({ editor, player, onFind }: Props) {
           <span className="divider" />
         </>
       )}
-      <ShortcutsButton />
+      <ShortcutsButton canEdit={canEdit} />
     </div>
   );
 }

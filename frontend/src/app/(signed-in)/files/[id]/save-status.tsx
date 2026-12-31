@@ -9,7 +9,12 @@ import type { SaveQueue } from "./save-queue";
 import { labelsOf } from "./speakers";
 import { type Paragraph, textOf } from "./text";
 
-type Props = { queue: SaveQueue; editor: Editor; onRestore: () => Promise<string | null> };
+type Props = {
+  queue: SaveQueue;
+  editor: Editor;
+  /** Null if this user may not restore the original. */
+  onRestore: (() => Promise<string | null>) | null;
+};
 
 /**
  * Draws again only if this part has changed, not for every letter: each time React draws something,
@@ -50,7 +55,8 @@ export function SaveStatus({ queue, editor, onRestore }: Props) {
       {conflict && (
         <div className="conflict" role="alert">
           <p>
-            <strong>This part was changed in another tab.</strong> Which text do you want to keep?
+            <strong>This part was changed in another tab or by someone else.</strong> Which text do
+            you want to keep?
           </p>
           <blockquote>{describeText(conflict.mine.length, mine)}</blockquote>
           <button type="button" className="button" onClick={() => queue.resolve("mine")}>
@@ -65,7 +71,7 @@ export function SaveStatus({ queue, editor, onRestore }: Props) {
         </div>
       )}
       <div className="tools">
-        <RestoreButton isEdited={isEdited || isSaving} action={onRestore} />
+        {onRestore && <RestoreButton isEdited={isEdited || isSaving} action={onRestore} />}
         <span role="status" className={conflict || error || notice ? "error" : "hint"}>
           {describe(isSaving, conflict !== undefined, error, notice)}
         </span>

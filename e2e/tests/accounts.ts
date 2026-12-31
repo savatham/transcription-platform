@@ -49,4 +49,5 @@ export async function signUpAsNewUser(page: Page, request: APIRequestContext) {
   await askForAccount(page, email);
   await enterCode(page, await codeSentTo(request, email));
   await expect(page.getByRole("heading", { name: "Your files" })).toBeVisible();
+  return email;
 }

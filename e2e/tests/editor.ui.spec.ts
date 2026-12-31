@@ -740,7 +740,7 @@ test("restoring a file that was deleted meanwhile says so and lets the user go",
 
   await button(page, "Restore original").click();
   await button(page, "Restore").click();
-  await expect(bar(page)).toContainText("This file was deleted.");
+  await expect(bar(page)).toContainText("This file was deleted, or is no longer shared with you.");
   let hasAsked = false;
   page.on("dialog", (dialog) => {
     hasAsked = true;

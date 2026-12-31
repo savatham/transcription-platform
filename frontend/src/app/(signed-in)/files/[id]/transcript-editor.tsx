@@ -25,19 +25,23 @@ import { SaveStatus } from "./save-status";
 import { SKIP_SECONDS } from "./shortcuts";
 import { SpeakerDialog } from "./speaker-dialog";
 import { SyncedText } from "./synced-text";
-import type { Transcription } from "./text";
+import type { Access, Transcription } from "./text";
 import { playOrPause, skip, Toolbar } from "./toolbar";
 
-type Props = { id: string; transcription: Transcription };
+type Props = { id: string; access: Access; transcription: Transcription };
 
 /** The text of a recording: follow it, correct it and download it. */
-export function TranscriptEditor({ id, transcription }: Props) {
+export function TranscriptEditor({ id, access, transcription }: Props) {
   const [queue] = useState(() =>
-    queueFor(id, {
-      saveText: saveText.bind(null, id),
-      loadText: loadText.bind(null, id),
-      saveNames: saveNames.bind(null, id),
-    }),
+    queueFor(
+      id,
+      {
+        saveText: saveText.bind(null, id),
+        loadText: loadText.bind(null, id),
+        saveNames: saveNames.bind(null, id),
+      },
+      access !== "viewer",
+    ),
   );
   useEffect(() => queue.load(transcription), [queue, transcription]);
   const getRound = () => (queue.state.text ? queue.state.round : null);
@@ -79,7 +83,14 @@ export function TranscriptEditor({ id, transcription }: Props) {
         <p>Preparing the text…</p>
       ) : (
         // A new editor after restoring: what was there before cannot be brought back with undo.
-        <TextEditor key={round} id={id} queue={queue} onRestore={restore} onReady={onReady} />
+        <TextEditor
+          key={round}
+          id={id}
+          access={access}
+          queue={queue}
+          onRestore={restore}
+          onReady={onReady}
+        />
       )}
       <p role="status" className="for-screen-readers">
         {message}
@@ -88,10 +99,16 @@ export function TranscriptEditor({ id, transcription }: Props) {
   );
 }
 
-type ToolsProps = { id: string; queue: SaveQueue; onRestore: () => Promise<string | null> };
+type ToolsProps = {
+  id: string;
+  access: Access;
+  queue: SaveQueue;
+  onRestore: () => Promise<string | null>;
+};
 type TextEditorProps = ToolsProps & { onReady: (editor: Editor) => void };
 
-function TextEditor({ id, queue, onRestore, onReady }: TextEditorProps) {
+function TextEditor({ id, access, queue, onRestore, onReady }: TextEditorProps) {
+  const canEdit = access !== "viewer";
   const [renaming, setRenaming] = useState<number | null>(null); // a speaker
   const [setup] = useState(() => {
     const headers = new Headers(speakersToShow(queue), setRenaming);
@@ -102,8 +119,14 @@ function TextEditor({ id, queue, onRestore, onReady }: TextEditorProps) {
     ...setup.options,
     immediatelyRender: false, // there is no page to draw on on the server
     shouldRerenderOnTransaction: false,
+    editable: canEdit,
     editorProps: {
-      attributes: { "aria-label": "Transcript", "aria-describedby": "keys", class: "turns" },
+      attributes: {
+        "aria-label": "Transcript",
+        "aria-describedby": "keys",
+        class: "turns",
+        ...(canEdit ? {} : { "aria-readonly": "true", tabindex: "0" }),
+      },
     },
   });
   useEffect(() => (editor ? connect(editor, queue) : undefined), [editor, queue]);
@@ -119,10 +142,10 @@ function TextEditor({ id, queue, onRestore, onReady }: TextEditorProps) {
   if (!editor) return <p>Preparing the text…</p>;
   return (
     <>
-      <Tools id={id} editor={editor} queue={queue} onRestore={onRestore} />
+      <Tools id={id} access={access} editor={editor} queue={queue} onRestore={onRestore} />
       <p id="keys" className="for-screen-readers">
-        Type anywhere. Your changes are saved by themselves. Esc plays and pauses. More shortcuts
-        are in the tools.
+        {canEdit && "Type anywhere. Your changes are saved by themselves. "}
+        Esc plays and pauses. More shortcuts are in the tools.
       </p>
       <SyncedText editor={editor} />
       <Renaming editor={editor} queue={queue} number={renaming} onClose={closeWindow} />
@@ -131,7 +154,7 @@ function TextEditor({ id, queue, onRestore, onReady }: TextEditorProps) {
 }
 
 /** Stays in view together with the player. */
-function Tools({ id, editor, queue, onRestore }: ToolsProps & { editor: Editor }) {
+function Tools({ id, access, editor, queue, onRestore }: ToolsProps & { editor: Editor }) {
   const { player, toolPlace } = usePlayback();
   const [isFinding, setIsFinding] = useState(false);
 
@@ -142,6 +165,8 @@ function Tools({ id, editor, queue, onRestore }: ToolsProps & { editor: Editor }
     editor.commands.setCaseSensitive(false);
     editor.commands.setWholeWord(false);
     editor.chain().clearSearch().focus(undefined, { scrollIntoView: false }).run();
+    // The editor does not take the focus by itself if its text cannot be changed.
+    if (!editor.isEditable) editor.view.dom.focus({ preventScroll: true });
   };
 
   const openFind = () => {
@@ -176,12 +201,22 @@ function Tools({ id, editor, queue, onRestore }: ToolsProps & { editor: Editor }
     return () => window.removeEventListener("keydown", listen);
   }, []);
 
+  const canEdit = access !== "viewer";
+  const isOwner = access === "owner";
   const tools = (
     <div className="editor-tools">
-      <Toolbar editor={editor} player={player} onFind={openFind} />
-      <SaveStatus queue={queue} editor={editor} onRestore={onRestore} />
-      <DownloadMenu id={id} saveFirst={() => queue.flush()} hasRecording={player !== null} />
-      {isFinding && <FindPanel editor={editor} onClose={closeFind} />}
+      <Toolbar editor={editor} canEdit={canEdit} player={player} onFind={openFind} />
+      {canEdit && (
+        <>
+          <SaveStatus queue={queue} editor={editor} onRestore={isOwner ? onRestore : null} />
+          <DownloadMenu
+            id={id}
+            saveFirst={() => queue.flush()}
+            hasRecording={isOwner && player !== null}
+          />
+        </>
+      )}
+      {isFinding && <FindPanel editor={editor} canReplace={canEdit} onClose={closeFind} />}
     </div>
   );
   return toolPlace ? createPortal(tools, toolPlace) : tools;

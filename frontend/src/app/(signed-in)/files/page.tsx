@@ -12,8 +12,9 @@ import { deleteFile, hasListChanged, startTranscription } from "./actions";
 import { AutoRefresh } from "./auto-refresh";
 import { DeleteButton } from "./delete-button";
 import { DeletionNotice } from "./deletion-notice";
-import { loadFiles, snapshot } from "./load";
+import { type ListedFile, loadFiles, snapshot } from "./load";
 import { LocalTime } from "./local-time";
+import { SharedFiles } from "./shared-files";
 import { isMoving, Status } from "./status";
 import { TranscribeButton } from "./transcribe-button";
 import { Uploader } from "./uploader";
@@ -24,19 +25,19 @@ const PAGE_SIZE = 50;
 
 export default async function FilesPage({ searchParams }: PageProps<"/files">) {
   await requireUser();
-  const asked = Math.floor(Number((await searchParams).page));
-  const page = asked >= 1 && asked <= 10_000 ? asked : 1;
+  const asked = await searchParams;
+  const [page, sharedPage] = [pageNumber(asked.page), pageNumber(asked.shared)];
 
   const api = await getApiClient();
-  const query = { limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE };
-  const [rules, files, minutes] = await Promise.all([
+  const query = pageQuery(page);
+  const [rules, files, shared, minutes] = await Promise.all([
     api.GET("/api/v1/files/upload-rules"),
     loadFiles(query),
+    loadFiles(pageQuery(sharedPage), "/api/v1/files/shared"),
     loadMinutes(),
   ]);
-  if (!rules.data || !files) throw new Error("Could not load the files");
+  if (!rules.data || !files || !shared) throw new Error("Could not load the files");
   const moving = files.items.some((file) => isMoving(file.progress));
-  const hasOlder = page * PAGE_SIZE < files.total;
 
   return (
     <>
@@ -62,17 +63,56 @@ export default async function FilesPage({ searchParams }: PageProps<"/files">) {
           </div>
         )}
       </DeletionNotice>
-      {(page > 1 || hasOlder) && (
-        <nav className="pages" aria-label="Pages">
-          {page > 1 && <Link href={`/files?page=${page - 1}`}>Newer files</Link>}
-          {hasOlder && <Link href={`/files?page=${page + 1}`}>Older files</Link>}
-        </nav>
+      <Pages
+        label="Pages"
+        page={page}
+        total={files.total}
+        linkTo={(page) => `/files?page=${page}&shared=${sharedPage}`}
+      />
+      {(shared.total > 0 || sharedPage > 1) && (
+        <section aria-labelledby="shared">
+          <h2 id="shared">Shared with me</h2>
+          {shared.items.length > 0 ? (
+            <SharedFiles files={shared.items} />
+          ) : (
+            <p className="card empty">There are no files on this page.</p>
+          )}
+          <Pages
+            label="Pages of shared files"
+            page={sharedPage}
+            total={shared.total}
+            linkTo={(shared) => `/files?page=${page}&shared=${shared}#shared`}
+          />
+        </section>
       )}
     </>
   );
 }
 
-type ListedFile = NonNullable<Awaited<ReturnType<typeof loadFiles>>>["items"][number];
+function pageNumber(asked: string | string[] | undefined): number {
+  const page = Math.floor(Number(asked));
+  return page >= 1 && page <= 10_000 ? page : 1;
+}
+
+const pageQuery = (page: number) => ({ limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE });
+
+type PagesProps = {
+  label: string;
+  page: number;
+  total: number;
+  linkTo: (page: number) => string;
+};
+
+function Pages({ label, page, total, linkTo }: PagesProps) {
+  const hasOlder = page * PAGE_SIZE < total;
+  if (page === 1 && !hasOlder) return null;
+  return (
+    <nav className="pages" aria-label={label}>
+      {page > 1 && <Link href={linkTo(page - 1)}>Newer files</Link>}
+      {hasOlder && <Link href={linkTo(page + 1)}>Older files</Link>}
+    </nav>
+  );
+}
 
 type TableProps = { files: ListedFile[]; balance: number; canGetMore: boolean };
 

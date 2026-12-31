@@ -56,6 +56,7 @@ export function drawParagraph(
   header.className = "speaker";
   header.contentEditable = "false";
   const choice = document.createElement("select");
+  choice.disabled = !editor.options.editable;
   choice.tabIndex = -1; // or Tab would stop at every paragraph of a long text
   const time = document.createElement("span");
   header.append(choice, time);
