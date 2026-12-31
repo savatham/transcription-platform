@@ -356,6 +356,32 @@ test("undo does not remove what another tab has written", async ({ page, context
   await expect(lines(page).first()).toHaveText("From the other tab.");
 });
 
+test("what is typed right after Enter stays in the new paragraph on a slow computer", async ({ page }) => {
+  /** The keys wait until the page is free again, and then all arrive before it is drawn. */
+  const typeWhileBusy = async (...keys: string[]) => {
+    const busy = page.evaluate(() => {
+      const end = performance.now() + 500;
+      while (performance.now() < end);
+    });
+    await page.waitForTimeout(100);
+    await Promise.all([busy, ...keys.map((key) => page.keyboard.press(key))]);
+  };
+  const expectFirstLines = async (...expected: string[]) => {
+    for (const [index, line] of expected.entries()) {
+      await expect(lines(page).nth(index)).toHaveText(line);
+    }
+  };
+  await rewrite(page, 0, "One");
+  await typeWhileBusy("Enter", "T", "w", "o");
+  await expectFirstLines("One", "Two", SECOND, THIRD);
+
+  const lets = paragraph(page, 2).getByText("lets", { exact: true }); // in the middle
+  await lets.click({ position: { x: 1, y: 8 } });
+  await typeWhileBusy("Enter", "A", "h", "Space");
+  await expectFirstLines("One", "Two", "It ", `Ah ${SECOND.slice(3)}`, THIRD);
+  await expectSaved(page);
+});
+
 test("a lost answer is not mistaken for another tab", async ({ page }) => {
   let isLost = false;
   await page.route("**/files/*", async (route) => {
