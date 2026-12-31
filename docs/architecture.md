@@ -46,6 +46,7 @@ States and transitions: [job-workflow-states.md](job-workflow-states.md).
 - **Observability:** structured JSON logs with request and job IDs; health endpoint; metrics and error tracking added by their own slice. Never log audio or transcript text.
 - **Idempotency:** job creation accepts an idempotency key; webhook handling is idempotent.
 - **Config:** environment variables only; same images in every environment.
+- **Access:** a file belongs to one user, who can share it as viewer or editor. `media/access.py` decides, inside every query ([ADR 0010](decisions/0010-sharing-files.md)).
 - **Cost control:** every transcription takes minutes from its user, and the whole site has a daily limit. Both are checked before the vendor is called.
 
 ## Open decisions (each needs an ADR)
@@ -55,4 +56,4 @@ States and transitions: [job-workflow-states.md](job-workflow-states.md).
 4. Browser-to-API path: Next.js rewrites to a single origin (simpler cookies and CORS) vs direct calls.
 5. Deployment target (container service, VM, Kubernetes) and environments.
 6. Live (streaming) transcription: in scope or not. It changes the architecture (WebSockets), so decide early.
-7. Multi-tenancy and roles (who can see whose audio).
+7. Teams. Sharing one file with one person is decided in [ADR 0010](decisions/0010-sharing-files.md).

@@ -59,3 +59,53 @@ class MediaFile(TimestampMixin, Base):
     # Measured, and set together with the prepared copy when the file is ready.
     duration_seconds: Mapped[float | None] = mapped_column(Double)
     prepared_key: Mapped[str | None] = mapped_column(Text)
+
+
+class FileShare(TimestampMixin, Base):
+    """Somebody who may use a file that is not theirs. Access is decided in access.py."""
+
+    __tablename__ = "file_shares"
+    __table_args__ = (
+        UniqueConstraint("media_file_id", "email"),
+        CheckConstraint("role IN ('viewer', 'editor')", name="role"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    media_file_id: Mapped[UUID] = mapped_column(ForeignKey("media_files.id", ondelete="CASCADE"))
+    # What the owner typed, trimmed and in lower case.
+    email: Mapped[str] = mapped_column(Text)
+    # Null if the address had no account. The owner is never told, and nobody has access then.
+    user_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    role: Mapped[str] = mapped_column(Text)
+    # Null means until the owner takes it away.
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class FileEventAction(StrEnum):
+    SHARED = "shared"
+    CHANGED = "changed"
+    REMOVED = "removed"
+
+
+class FileEvent(TimestampMixin, Base):
+    """Who gave whom access to a file, and when. Never changed. Goes together with its file."""
+
+    __tablename__ = "file_events"
+    __table_args__ = (
+        CheckConstraint("action IN ('shared', 'changed', 'removed')", name="action"),
+        CheckConstraint("role IN ('viewer', 'editor')", name="role"),
+        Index("ix_file_events_media_file_id_created_at", "media_file_id", "created_at"),
+        Index("ix_file_events_actor_id_created_at", "actor_id", "created_at"),  # the hourly limit
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    media_file_id: Mapped[UUID] = mapped_column(ForeignKey("media_files.id", ondelete="CASCADE"))
+    # Null once that user is gone.
+    actor_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    action: Mapped[str] = mapped_column(Text)
+    # Who it was about, and what they were given or lost.
+    email: Mapped[str] = mapped_column(Text)
+    role: Mapped[str] = mapped_column(Text)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

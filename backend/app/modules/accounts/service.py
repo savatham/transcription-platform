@@ -3,6 +3,7 @@
 import hashlib
 import re
 import secrets
+from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -98,6 +99,16 @@ def find_signed_in_user(db: Session, token: str) -> User | None:
 def next_file_number(db: Session, user_id: UUID) -> int:
     """The caller commits. Until then, other files of this user wait for their number."""
     return repository.next_file_number(db, user_id)
+
+
+def find_user_id(db: Session, email: str) -> UUID | None:
+    """For other modules. `email` is as `parse_email` returns it."""
+    user = repository.find_user_by_email(db, email)
+    return user.id if user else None
+
+
+def find_emails(db: Session, user_ids: Collection[UUID]) -> dict[UUID, str]:
+    return repository.find_emails(db, user_ids)
 
 
 def _normalise(email: str) -> str:

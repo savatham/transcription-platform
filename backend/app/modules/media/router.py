@@ -6,17 +6,22 @@ from fastapi import APIRouter, Depends, Query, status
 from app.core.config import Settings, get_settings
 from app.integrations.storage import Storage, get_storage
 from app.modules.accounts.dependencies import CurrentUser, DbSession
-from app.modules.media import service
-from app.modules.media.models import MediaFile
+from app.modules.media import service, sharing
+from app.modules.media.access import Access
+from app.modules.media.models import FileShare, MediaFile
 from app.modules.media.schemas import (
     FileLinksResponse,
     FileList,
     FileResponse,
     RenameRequest,
+    ShareList,
+    ShareRequest,
+    ShareResponse,
     UploadRequest,
     UploadResponse,
     UploadRules,
 )
+from app.modules.media.sharing import OpenedFile
 
 router = APIRouter(prefix="/files", tags=["files"])
 
@@ -57,8 +62,8 @@ def start_upload(
 )
 def finish_upload(
     file_id: UUID, user: CurrentUser, db: DbSession, storage: FileStorage
-) -> MediaFile:
-    return service.finish_upload(db, storage, user.id, file_id)
+) -> FileResponse:
+    return _owned(service.finish_upload(db, storage, user.id, file_id))
 
 
 @router.get("", response_model=FileList, summary="Your files, newest first")
@@ -69,12 +74,25 @@ def list_files(
     offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
 ) -> FileList:
     files, total = service.list_files(db, user.id, limit, offset)
-    return FileList(items=[FileResponse.model_validate(file) for file in files], total=total)
+    return FileList(items=[_owned(file) for file in files], total=total)
 
 
-@router.get("/{file_id}", response_model=FileResponse, summary="One of your files")
-def get_file(file_id: UUID, user: CurrentUser, db: DbSession) -> MediaFile:
-    return service.find_file(db, user.id, file_id)
+@router.get("/shared", response_model=FileList, summary="Files that others share with you")
+def list_shared_files(
+    user: CurrentUser,
+    db: DbSession,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
+) -> FileList:
+    files, total = sharing.list_shared_files(db, user.id, limit, offset)
+    return FileList(items=[FileResponse.of(file) for file in files], total=total)
+
+
+@router.get(
+    "/{file_id}", response_model=FileResponse, summary="A file of yours, or shared with you"
+)
+def get_file(file_id: UUID, user: CurrentUser, db: DbSession) -> FileResponse:
+    return FileResponse.of(sharing.open_file(db, user.id, file_id))
 
 
 @router.get(
@@ -89,8 +107,10 @@ def get_links(
 
 
 @router.patch("/{file_id}", response_model=FileResponse, summary="Rename a file")
-def rename_file(file_id: UUID, body: RenameRequest, user: CurrentUser, db: DbSession) -> MediaFile:
-    return service.rename_file(db, user.id, file_id, body.title)
+def rename_file(
+    file_id: UUID, body: RenameRequest, user: CurrentUser, db: DbSession
+) -> FileResponse:
+    return _owned(service.rename_file(db, user.id, file_id, body.title))
 
 
 @router.delete(
@@ -100,3 +120,43 @@ def rename_file(file_id: UUID, body: RenameRequest, user: CurrentUser, db: DbSes
 )
 def delete_file(file_id: UUID, user: CurrentUser, db: DbSession) -> None:
     service.delete_file(db, user.id, file_id)
+
+
+@router.get("/{file_id}/shares", response_model=ShareList, summary="Whom your file is shared with")
+def list_shares(file_id: UUID, user: CurrentUser, db: DbSession) -> ShareList:
+    shares = sharing.list_shares(db, user.id, file_id)
+    return ShareList(items=[ShareResponse.model_validate(share) for share in shares])
+
+
+@router.post(
+    "/{file_id}/shares",
+    response_model=ShareResponse,
+    summary="Share your file, or change how it is shared with someone. Safe to repeat",
+    description="The answer does not tell whether the address has an account. "
+    "Without one, nobody gets access, also not by signing up later.",
+)
+def share_file(
+    file_id: UUID, body: ShareRequest, user: CurrentUser, db: DbSession, settings: AppSettings
+) -> FileShare:
+    return sharing.share(
+        db,
+        settings,
+        user.id,
+        file_id,
+        email=body.email,
+        role=body.role,
+        expires_at=body.expires_at,
+    )
+
+
+@router.delete(
+    "/{file_id}/shares/{share_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Stop sharing your file with someone. Safe to repeat",
+)
+def stop_sharing(file_id: UUID, share_id: UUID, user: CurrentUser, db: DbSession) -> None:
+    sharing.stop_sharing(db, user.id, file_id, share_id)
+
+
+def _owned(file: MediaFile) -> FileResponse:
+    return FileResponse.of(OpenedFile(file, Access.OWNER))
