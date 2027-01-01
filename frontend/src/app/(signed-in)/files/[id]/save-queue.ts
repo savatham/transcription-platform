@@ -487,7 +487,7 @@ export function queueFor(fileId: string, api: Api, canEdit: boolean): SaveQueue 
   if (typeof window === "undefined") return new SaveQueue(api);
   let queue = queues.get(fileId);
   // Somebody who may only read now must not take their own unsaved text for the real one.
-  if (!canEdit) queue?.close();
+  if (!canEdit && queue?.hasUnsaved()) queue.close();
   // It can be closed although the file is there: access was taken away and given back.
   if (!queue || queue.isClosed) queue = new SaveQueue(api);
   queues.set(fileId, queue);

@@ -166,8 +166,29 @@ test("an editor corrects the text until access is taken away", async ({ page }) 
 
   await rewrite(guest, 0, "Too late.");
   await expect(guest.getByText("is no longer shared with you")).toBeVisible();
+  // The link that the guest has runs out, and there is no new one.
+  const recording = guest.getByRole("region", { name: "Recording" });
+  await guest.route(/X-Amz-Signature=/, (route) => route.fulfill({ status: 403 }));
+  await player(guest).evaluate((audio: HTMLAudioElement) => audio.load());
+  await expect(recording.getByRole("alert")).toContainText("is no longer shared with you");
+  await expect(player(guest)).toHaveCount(0);
+
   await page.reload();
   await expect(lines(page).first()).toHaveText("Corrected by a guest.");
+  await page.getByRole("link", { name: /^History/ }).click();
+  await expect(page.getByRole("heading", { name: "History" })).toBeVisible();
+  await expect(page.getByRole("cell").filter({ hasText: /^(You|e2e-|Shared|Changed|Took|Corr)/ })).toHaveText(
+    [
+      ["You", `Took access away from ${guestEmail}`],
+      [guestEmail, "Corrected the text"],
+      ["You", `Changed for ${guestEmail}, who can now edit`],
+      ["You", `Shared with ${guestEmail}, who can read`],
+    ].flat(),
+  );
+  await guest.goto(page.url());
+  await expect(guest.getByRole("heading", { name: "File not found" })).toBeVisible();
+  await page.goBack();
+  await guest.goBack();
   await guest.reload();
   await expect(guest.getByRole("heading", { name: "File not found" })).toBeVisible();
   await guest.goto("/files");

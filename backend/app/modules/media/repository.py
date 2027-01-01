@@ -19,6 +19,7 @@ from app.modules.media.models import (
     MediaFile,
 )
 
+_ABOUT_ACCESS = (FileEventAction.SHARED, FileEventAction.CHANGED, FileEventAction.REMOVED)
 HIDDEN = (FileStatus.UPLOADING, FileStatus.DELETED)
 
 
@@ -137,11 +138,46 @@ def wait_for_turn_to_share(db: Session, owner_id: UUID) -> None:
     db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
 
 
-def count_events(db: Session, actor_id: UUID, since: datetime) -> int:
+def has_event(
+    db: Session, file_id: UUID, actor_id: UUID, action: FileEventAction, since: datetime
+) -> bool:
+    query = select(FileEvent.id).where(
+        FileEvent.media_file_id == file_id,
+        FileEvent.actor_id == actor_id,
+        FileEvent.action == action,
+        FileEvent.created_at > since,
+    )
+    return db.scalar(query.limit(1)) is not None
+
+
+def find_last_turn(db: Session, file_id: UUID) -> datetime | None:
+    """When the original was last restored, or somebody last got, changed or lost access."""
+    return db.scalar(
+        select(func.max(FileEvent.created_at)).where(
+            FileEvent.media_file_id == file_id,
+            FileEvent.action.in_((FileEventAction.RESTORED, *_ABOUT_ACCESS)),
+        )
+    )
+
+
+def list_events(db: Session, file_id: UUID, limit: int, offset: int) -> tuple[list[FileEvent], int]:
+    """Return one page, newest first, and the number of events in total."""
+    of_file = FileEvent.media_file_id == file_id
+    newest_first = select(FileEvent).where(of_file).order_by(FileEvent.created_at.desc())
+    page = newest_first.order_by(FileEvent.id).limit(limit).offset(offset)
+    total = db.scalars(select(func.count()).select_from(FileEvent).where(of_file)).one()
+    return list(db.scalars(page)), total
+
+
+def count_share_changes(db: Session, actor_id: UUID, since: datetime) -> int:
     query = (
         select(func.count())
         .select_from(FileEvent)
-        .where(FileEvent.actor_id == actor_id, FileEvent.created_at >= since)
+        .where(
+            FileEvent.actor_id == actor_id,
+            FileEvent.action.in_(_ABOUT_ACCESS),
+            FileEvent.created_at >= since,
+        )
     )
     return db.scalars(query).one()
 

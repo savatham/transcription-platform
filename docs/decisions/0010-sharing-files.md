@@ -15,11 +15,12 @@ The person who checks a transcript is not always the one who uploaded it. Record
 - **An end date is checked in every query,** so access ends by itself.
 - **One account can invite 20 times an hour** (`INVITATIONS_PER_HOUR`), and change existing shares 200 times. Taking access away always works.
 - **Guests do not see the original file name or number.** The title starts as the file name, so the share window shows which name people will see.
-- **Every change is recorded** in `file_events`, which goes together with the file.
+- **Every change of access is recorded** in `file_events`, and so is who corrected the text, named speakers or restored the original. The browser saves every few seconds, so each person is listed at most once an hour for the text and once for the speakers, and again after a restore or a change of access. What exactly was changed is not kept. Only the owner sees the history, and it goes together with the file.
+- **Links to a recording work for 10 minutes.** When a link has expired and the browser needs more of the recording, the player asks for a new one and goes on at the same place. Without access it gets none.
 
 ## Consequences
 - The owner's address is shown to those they share with, and an editor's work shows that they have an account.
 - No emails are sent. The owner has to tell people.
-- Links to a recording still work for up to four hours after access ends. Shorter ones, which the player renews, follow with the next part of [#56](https://github.com/savatham/transcription-platform/issues/56).
+- Links to a recording still work for up to 10 minutes after access ends, and what the browser has already loaded can be played for as long as the page stays open.
 - A correction that is being saved at the very moment access is taken away can still be stored. The next request is refused.
 - Whoever can play a recording can also keep it. Roles make that harder but cannot prevent it.

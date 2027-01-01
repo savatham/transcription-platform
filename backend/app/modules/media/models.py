@@ -87,15 +87,29 @@ class FileEventAction(StrEnum):
     SHARED = "shared"
     CHANGED = "changed"
     REMOVED = "removed"
+    # These say nothing about access, so they have no address and no role.
+    TEXT_CHANGED = "text_changed"
+    SPEAKERS_NAMED = "speakers_named"
+    RESTORED = "restored"
 
 
 class FileEvent(TimestampMixin, Base):
-    """Who gave whom access to a file, and when. Never changed. Goes together with its file."""
+    """What was done with a file, by whom and when. Never changed. Goes together with its file."""
 
     __tablename__ = "file_events"
     __table_args__ = (
-        CheckConstraint("action IN ('shared', 'changed', 'removed')", name="action"),
+        CheckConstraint(
+            "action IN ('shared', 'changed', 'removed', 'text_changed', 'speakers_named',"
+            " 'restored')",
+            name="action",
+        ),
         CheckConstraint("role IN ('viewer', 'editor')", name="role"),
+        CheckConstraint(
+            "CASE WHEN action IN ('shared', 'changed', 'removed')"
+            " THEN email IS NOT NULL AND role IS NOT NULL"
+            " ELSE email IS NULL AND role IS NULL AND expires_at IS NULL END",
+            name="access",
+        ),
         Index("ix_file_events_media_file_id_created_at", "media_file_id", "created_at"),
         Index("ix_file_events_actor_id_created_at", "actor_id", "created_at"),  # the hourly limit
     )
@@ -105,7 +119,7 @@ class FileEvent(TimestampMixin, Base):
     # Null once that user is gone.
     actor_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     action: Mapped[str] = mapped_column(Text)
-    # Who it was about, and what they were given or lost.
-    email: Mapped[str] = mapped_column(Text)
-    role: Mapped[str] = mapped_column(Text)
+    # Who got or lost access, and which. Null if it was not about access.
+    email: Mapped[str | None] = mapped_column(Text)
+    role: Mapped[str | None] = mapped_column(Text)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

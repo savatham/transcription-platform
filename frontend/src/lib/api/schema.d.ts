@@ -320,6 +320,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/files/{file_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who got access to your file, and who changed its text, newest first */
+        get: operations["get_history_api_v1_files__file_id__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/minutes": {
         parameters: {
             query?: never;
@@ -508,8 +525,56 @@ export interface components {
             error: components["schemas"]["ErrorDetail"];
         };
         /**
+         * FileEventResponse
+         * @description Text and speakers are listed at most once an hour for each person who changes them.
+         */
+        FileEventResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "shared" | "changed" | "removed" | "text_changed" | "speakers_named" | "restored";
+            /**
+             * By
+             * @description Their email. Null once that user is gone
+             */
+            by: string | null;
+            /**
+             * Email
+             * @description Who got or lost access. Null for the text
+             */
+            email: string | null;
+            /**
+             * Role
+             * @description Null for the text
+             */
+            role: ("viewer" | "editor") | null;
+            /**
+             * Expires At
+             * @description Null if there is no end
+             */
+            expires_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** FileHistory */
+        FileHistory: {
+            /** Items */
+            items: components["schemas"]["FileEventResponse"][];
+            /** Total */
+            total: number;
+        };
+        /**
          * FileLinksResponse
-         * @description Null unless the file is ready. The links work for a few hours.
+         * @description Null unless the file is ready. The links work for 10 minutes: ask again for more.
          */
         FileLinksResponse: {
             /**
@@ -1746,6 +1811,40 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Any error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_history_api_v1_files__file_id__history_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileHistory"];
+                };
             };
             /** @description Any error */
             default: {

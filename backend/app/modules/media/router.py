@@ -6,10 +6,12 @@ from fastapi import APIRouter, Depends, Query, status
 from app.core.config import Settings, get_settings
 from app.integrations.storage import Storage, get_storage
 from app.modules.accounts.dependencies import CurrentUser, DbSession
-from app.modules.media import service, sharing
+from app.modules.media import history, service, sharing
 from app.modules.media.access import Access
 from app.modules.media.models import FileShare, MediaFile
 from app.modules.media.schemas import (
+    FileEventResponse,
+    FileHistory,
     FileLinksResponse,
     FileList,
     FileResponse,
@@ -156,6 +158,22 @@ def share_file(
 )
 def stop_sharing(file_id: UUID, share_id: UUID, user: CurrentUser, db: DbSession) -> None:
     sharing.stop_sharing(db, user.id, file_id, share_id)
+
+
+@router.get(
+    "/{file_id}/history",
+    response_model=FileHistory,
+    summary="Who got access to your file, and who changed its text, newest first",
+)
+def get_history(
+    file_id: UUID,
+    user: CurrentUser,
+    db: DbSession,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
+) -> FileHistory:
+    entries, total = history.list_history(db, user.id, file_id, limit, offset)
+    return FileHistory(items=[FileEventResponse.of(entry) for entry in entries], total=total)
 
 
 def _owned(file: MediaFile) -> FileResponse:

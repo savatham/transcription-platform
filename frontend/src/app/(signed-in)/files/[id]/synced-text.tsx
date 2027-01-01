@@ -38,6 +38,7 @@ export function SyncedText({ editor }: { editor: Editor }) {
     let starts: number[] = [];
     let current: SpokenWord | undefined;
     let frame = 0;
+    let isRunning = false;
     let glide = 0; // the next frame of our own scrolling
     let ownScrollUntil = 0;
 
@@ -72,6 +73,8 @@ export function SyncedText({ editor }: { editor: Editor }) {
 
     const draw = () => {
       if (editor.isDestroyed) return;
+      // It is getting a new link, and goes on at the same place in a moment.
+      if (current && player.readyState === HTMLMediaElement.HAVE_NOTHING) return;
       if (read !== editor.state.doc) {
         read = editor.state.doc;
         words = wordsInTime(read);
@@ -94,11 +97,16 @@ export function SyncedText({ editor }: { editor: Editor }) {
     };
     const start = () => {
       cancelAnimationFrame(frame);
-      setFollowing(true);
-      current = undefined; // so that the page scrolls to it
+      // Not when it only goes on with a new link: the user may be reading somewhere else.
+      if (!isRunning) {
+        setFollowing(true);
+        current = undefined; // so that the page scrolls to it
+      }
+      isRunning = true;
       run();
     };
     const stop = () => {
+      isRunning = false;
       cancelAnimationFrame(frame);
       setHasLeft(false);
       draw();
@@ -145,7 +153,10 @@ export function SyncedText({ editor }: { editor: Editor }) {
     window.addEventListener("scroll", onScroll, { signal, passive: true });
     editor.on("update", onEdit);
     if (player.paused) draw();
-    else run(); // the original was restored while it plays
+    else {
+      isRunning = true;
+      run(); // the original was restored while it plays
+    }
     return () => {
       listening.abort();
       editor.off("update", onEdit);

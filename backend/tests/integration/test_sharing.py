@@ -69,7 +69,7 @@ class Shared:
         items: list[dict[str, Any]] = self.owner.get(f"{self.url}/shares").json()["items"]
         return items
 
-    def events(self) -> list[tuple[str, str]]:
+    def events(self) -> list[tuple[str, str | None]]:
         with Session(self.database) as db:
             events = db.scalars(select(FileEvent).order_by(FileEvent.created_at))
             return [(event.action, event.role) for event in events]
@@ -105,6 +105,7 @@ ROUTES: dict[tuple[str, str], tuple[tuple[str, ...], int, Any]] = {
     ("GET", "/shares"): (OWNER, 200, None),
     ("POST", "/shares"): (OWNER, 200, {"email": "new@example.com", "role": "viewer"}),
     ("DELETE", "/shares/{share_id}"): (OWNER, 204, None),
+    ("GET", "/history"): (OWNER, 200, None),
 }
 
 
@@ -317,6 +318,77 @@ def test_endless_changes_are_refused_but_access_can_always_be_taken_away(shared:
     assert code(answer) == (429, "too_many_share_changes")
     assert shared.owner.delete(f"{shared.url}/shares/{share['id']}").status_code == 204
     assert shared.shares() == []
+
+
+def test_the_history_tells_who_did_what(shared: Shared, signed_in: SignedIn) -> None:
+    guest, until = signed_in(), (datetime.now(UTC) + timedelta(days=1)).isoformat()
+    [owner_email, guest_email] = [email_of(shared.owner), email_of(guest)]
+    transcript = f"{shared.url}/transcription"
+
+    def write(browser: TestClient, word: str) -> None:
+        version = browser.get(transcript).json()["segments"][0]["version"]
+        paragraph = {"id": str(PARAGRAPH), "speaker": 1, "words": [{"text": word}]}
+        body = {"changed": [{**paragraph, "version": version}], "removed": []}
+        assert browser.put(f"{transcript}/segments", json=body).status_code == 200
+
+    def history() -> list[dict[str, Any]]:
+        items: list[dict[str, Any]] = shared.owner.get(f"{shared.url}/history").json()["items"]
+        return items[::-1]
+
+    shared.owner.delete(f"{transcript}/edits")  # nothing to restore, so nothing to tell
+    shared.share(guest_email, "editor", until)
+    write(guest, "One.")
+    write(guest, "Two.")
+    write(guest, "Two.")  # changes nothing
+    write(shared.owner, "Three.")
+    names = {"names": {"1": "Asha"}, "version": 1}
+    assert guest.put(f"{transcript}/speakers", json=names).status_code == 200
+    shared.owner.delete(f"{transcript}/edits")
+    write(guest, "Four.")  # within the same hour, but now the text is theirs again
+    write(guest, "Five.")
+    shared.owner.delete(f"{shared.url}/shares/{shared.shares()[0]['id']}")
+
+    items = history()
+    assert [(item["action"], item["by"]) for item in items] == [
+        ("shared", owner_email),
+        ("text_changed", guest_email),
+        ("text_changed", owner_email),
+        ("speakers_named", guest_email),
+        ("restored", owner_email),
+        ("text_changed", guest_email),
+        ("removed", owner_email),
+    ]
+    assert (items[0]["email"], items[0]["role"]) == (guest_email, "editor")
+    assert datetime.fromisoformat(items[0]["expires_at"]) == datetime.fromisoformat(until)
+    assert (items[1]["email"], items[1]["role"], items[1]["expires_at"]) == (None, None, None)
+
+    page = shared.owner.get(f"{shared.url}/history", params={"limit": 2, "offset": 1}).json()
+    assert page == {"items": items[::-1][1:3], "total": 7}
+
+    # Whoever goes on an hour later is listed again.
+    with Session(shared.database) as db:
+        db.execute(update(FileEvent).values(created_at=FileEvent.created_at - timedelta(hours=1)))
+        db.commit()
+    write(shared.owner, "Six.")
+    assert [item["action"] for item in history()][7:] == ["text_changed"]
+
+
+def test_correcting_text_does_not_use_up_the_limit_for_sharing(shared: Shared) -> None:
+    with Session(shared.database) as db:
+        owner_id = db.get_one(MediaFile, UUID(shared.id)).owner_id
+        for _ in range(200):
+            event = {"media_file_id": UUID(shared.id), "actor_id": owner_id}
+            db.add(FileEvent(**event, action="text_changed"))
+        db.commit()
+
+    shared.share("a@example.com")
+
+    assert shared.share("a@example.com", "editor").status_code == 200
+
+
+def test_links_to_a_recording_work_for_ten_minutes(shared: Shared) -> None:
+    links = shared.owner.get(f"{shared.url}/links").json()
+    assert all("X-Amz-Expires=600&" in url for url in links.values())
 
 
 def test_sharing_twice_at_once_makes_one_share(shared: Shared) -> None:

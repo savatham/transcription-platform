@@ -154,3 +154,110 @@ test("the ball follows the sound of a video that cannot be shown", async ({ page
   expect(await longestDelay(page, 3_000)).toBeLessThan(ALLOWED_DELAY_MS);
   expect(await player(page).evaluate((audio: HTMLAudioElement) => audio.playbackRate)).toBe(1.5);
 });
+
+/**
+ * Like the storage with a long recording: the first link brings only the first third, and has
+ * expired when the browser asks for more. Returns how often it was refused.
+ */
+async function letFirstLinkExpire(page: Page) {
+  let first = "";
+  let refused = 0;
+  await page.route(/X-Amz-Signature=/, async (route) => {
+    const request = route.request();
+    if (request.method() === "GET") first ||= request.url();
+    if (request.url() !== first) return route.continue();
+    const { range = "bytes=0-", ...headers } = request.headers();
+    if (range !== "bytes=0-") {
+      refused += 1;
+      return route.fulfill({ status: 403 });
+    }
+    const response = await route.fetch({ headers });
+    const all = await response.body();
+    const body = all.subarray(0, Math.floor(all.length / 3));
+    await route.fulfill({
+      status: 206,
+      headers: {
+        ...response.headers(),
+        "content-length": String(body.length),
+        "content-range": `bytes 0-${body.length - 1}/${all.length}`,
+      },
+      body,
+    });
+  });
+  return () => refused;
+}
+
+const settings = (page: Page) =>
+  player(page).evaluate(({ paused, playbackRate, muted }: HTMLAudioElement) => ({
+    paused,
+    playbackRate,
+    muted,
+  }));
+
+test("playing goes on at the same place when the link has expired", async ({ page, request }) => {
+  test.setTimeout(120_000);
+  const refused = await letFirstLinkExpire(page);
+  await signUpAsNewUser(page, request);
+  await openTranscript(page, "talk.wav", talk(30));
+  await page.getByLabel("Speed").selectOption("1.5");
+  const places = await player(page).evaluateHandle((audio: HTMLAudioElement) => {
+    const places: number[] = [];
+    const note = () => {
+      if (audio.readyState > 0) places.push(audio.currentTime);
+    };
+    for (const event of ["timeupdate", "seeked", "playing"]) audio.addEventListener(event, note);
+    return places;
+  });
+
+  await play(page);
+  await expect.poll(() => position(page), { timeout: 25_000 }).toBeGreaterThan(20);
+
+  expect(refused()).toBeGreaterThan(0);
+  const steps = (await places.jsonValue()).map((place, i, all) => place - (all[i - 1] ?? place));
+  expect(Math.min(...steps)).toBeGreaterThan(-0.1); // nothing is heard twice
+  expect(Math.max(...steps)).toBeLessThan(1.5); // and nothing is left out
+  expect(await settings(page)).toEqual({ paused: false, playbackRate: 1.5, muted: true });
+  await expect(page.getByLabel("Speed")).toHaveValue("1.5");
+});
+
+test("a paused player stays paused where the user put it when the link has expired", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const refused = await letFirstLinkExpire(page);
+  await signUpAsNewUser(page, request);
+  await openTranscript(page, "talk.wav", talk(30));
+  const old = await player(page).getAttribute("src");
+  await page.waitForTimeout(1_100); // links made in the same second are the same
+
+  await word(page, 60).click();
+
+  await expect(player(page)).not.toHaveAttribute("src", old!);
+  await expect.poll(() => player(page).evaluate((a: HTMLAudioElement) => a.readyState)).toBe(4);
+  expect(refused()).toBeGreaterThan(0);
+  expect(await position(page)).toBeCloseTo(60 * SECONDS_PER_WORD, 1);
+  expect((await settings(page)).paused).toBe(true);
+});
+
+test("play works while the player is getting a new link", async ({ page, request }) => {
+  test.setTimeout(120_000);
+  await letFirstLinkExpire(page);
+  await signUpAsNewUser(page, request);
+  await openTranscript(page, "talk.wav", talk(30));
+  await page.waitForTimeout(1_100); // links made in the same second are the same
+  let isAsking = false;
+  await page.route(/\/files\/[^/]+$/, async (route) => {
+    if (route.request().method() === "POST") {
+      isAsking = true;
+      await new Promise((resolve) => setTimeout(resolve, 1_500)); // a slow connection
+    }
+    await route.continue();
+  });
+
+  await word(page, 50).click();
+  await expect.poll(() => isAsking).toBe(true);
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+
+  await expect.poll(() => position(page)).toBeGreaterThan(50 * SECONDS_PER_WORD + 0.5);
+});

@@ -14,6 +14,7 @@ from pydantic import (
 from app.core.config import FileType
 from app.core.text import complete_text
 from app.modules.media.access import Access
+from app.modules.media.history import HistoryEntry
 from app.modules.media.sharing import OpenedFile, Role
 from app.modules.minutes.rounding import minutes_for
 
@@ -91,7 +92,7 @@ class RenameRequest(BaseModel):
 
 
 class FileLinksResponse(BaseModel):
-    """Null unless the file is ready. The links work for a few hours."""
+    """Null unless the file is ready. The links work for 10 minutes: ask again for more."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -122,3 +123,35 @@ class ShareResponse(BaseModel):
 
 class ShareList(BaseModel):
     items: list[ShareResponse]
+
+
+class FileEventResponse(BaseModel):
+    """Text and speakers are listed at most once an hour for each person who changes them."""
+
+    id: UUID
+    action: Literal["shared", "changed", "removed", "text_changed", "speakers_named", "restored"]
+    by: Annotated[str | None, Field(description="Their email. Null once that user is gone")]
+    email: Annotated[str | None, Field(description="Who got or lost access. Null for the text")]
+    role: Annotated[Role | None, Field(description="Null for the text")]
+    expires_at: Annotated[datetime | None, Field(description="Null if there is no end")]
+    created_at: datetime
+
+    @classmethod
+    def of(cls, entry: HistoryEntry) -> Self:
+        event = entry.event
+        return cls.model_validate(
+            {
+                "id": event.id,
+                "action": event.action,
+                "by": entry.by,
+                "email": event.email,
+                "role": event.role,
+                "expires_at": event.expires_at,
+                "created_at": event.created_at,
+            }
+        )
+
+
+class FileHistory(BaseModel):
+    items: list[FileEventResponse]
+    total: int

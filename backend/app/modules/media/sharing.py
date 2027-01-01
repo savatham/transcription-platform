@@ -117,7 +117,7 @@ def share(
         share = FileShare(media_file_id=file_id, email=email, role=role, expires_at=expires_at)
         _record(db, owner_id, share, FileEventAction.SHARED)
     elif (share.role, share.expires_at) != (role, expires_at):
-        if repository.count_events(db, owner_id, since) >= _CHANGES_PER_HOUR:
+        if repository.count_share_changes(db, owner_id, since) >= _CHANGES_PER_HOUR:
             raise TooManyShareChanges
         share.role, share.expires_at = role, expires_at
         _record(db, owner_id, share, FileEventAction.CHANGED)
