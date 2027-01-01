@@ -32,5 +32,8 @@ def allows(user_id: UUID, needed: Access) -> ColumnElement[bool]:
 
 def is_shared_with(user_id: UUID) -> ColumnElement[bool]:
     """For queries on shares: whether this one gives the user access now."""
-    has_not_ended = or_(FileShare.expires_at.is_(None), FileShare.expires_at > func.now())
+    # The time right now: now() is when the transaction began, which may have waited for a lock.
+    has_not_ended = or_(
+        FileShare.expires_at.is_(None), FileShare.expires_at > func.clock_timestamp()
+    )
     return and_(FileShare.user_id == user_id, has_not_ended)

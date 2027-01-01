@@ -90,7 +90,7 @@ export function drawParagraph(
     }
     const at = position();
     if (at === undefined) return;
-    const speaker = value === NEW ? Math.max(...headers.labels.keys()) + 1 : Number(value);
+    const speaker = value === NEW ? firstFree(headers.labels) : Number(value);
     editor.view.dispatch(editor.state.tr.setNodeAttribute(at, "speaker", speaker));
     editor.commands.focus(undefined, { scrollIntoView: false });
   });
@@ -136,3 +136,10 @@ const canOpen = (choice: HTMLSelectElement) => "showPicker" in choice;
 
 const startOf = (paragraph: Part) =>
   wordsOf(paragraph).find(({ start }) => start !== null)?.start ?? undefined;
+
+/** Not the highest one plus one: numbers end at 1,000, and somebody may have used that. */
+function firstFree(speakers: ReadonlyMap<number, unknown>): number {
+  let number = 1;
+  while (speakers.has(number)) number += 1;
+  return number;
+}

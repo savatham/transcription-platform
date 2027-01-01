@@ -1,6 +1,7 @@
 """Files used by several people, with the real database."""
 
 import json
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -9,13 +10,19 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, func, select, update
+from sqlalchemy import Engine, func, select, text, update
 from sqlalchemy.orm import Session
 
 from app.api.contract import render_contract
 from app.modules.accounts.models import User
 from app.modules.media.models import FileEvent, FileShare, FileStatus, MediaFile
-from app.modules.transcripts.models import Transcription, TranscriptionStatus, TranscriptSegment
+from app.modules.transcripts import editing
+from app.modules.transcripts.models import (
+    Paragraph,
+    Transcription,
+    TranscriptionStatus,
+    TranscriptSegment,
+)
 from tests.integration.conftest import SignedIn
 from tests.integration.uploads import start
 
@@ -214,8 +221,8 @@ def test_access_ends_by_itself(shared: Shared, signed_in: SignedIn) -> None:
         db.commit()
 
     assert code(guest.get(shared.url)) == (404, "file_not_found")
-    text = guest.put(f"{shared.url}/transcription/segments", json=TEXT)
-    assert code(text) == (404, "transcription_not_found")
+    late = guest.put(f"{shared.url}/transcription/segments", json=TEXT)
+    assert code(late) == (404, "transcription_not_found")
     assert guest.get("/api/v1/files/shared").json() == {"items": [], "total": 0}
     assert len(shared.shares()) == 1  # the owner still sees it
 
@@ -405,8 +412,8 @@ def test_an_editor_is_remembered_and_a_deleted_file_is_gone_for_everybody(
     guest = signed_in()
     shared.share(email_of(guest), "editor")
     assert guest.put(f"{shared.url}/transcription/segments", json=TEXT).status_code == 200
-    text = shared.owner.get(f"{shared.url}/transcription").json()["segments"][0]["text"]
-    assert text == "Bye."
+    shown = shared.owner.get(f"{shared.url}/transcription").json()["segments"][0]["text"]
+    assert shown == "Bye."
 
     shared.owner.delete(shared.url)
 
@@ -426,3 +433,171 @@ def test_sharing_needs_a_signed_in_user(
         url = f"{shared.url}{path.format(share_id=SHARE)}"
         assert visitor.request(method, url).status_code == 401
     assert visitor.get("/api/v1/files/shared").status_code == 401
+
+
+def additions(words: list[str], count: int, speaker: int = 1) -> list[dict[str, Any]]:
+    """New paragraphs, one after the other."""
+    ids = [PARAGRAPH, *(uuid4() for _ in range(count))]
+    content = {"version": None, "words": [{"text": word} for word in words]}
+    return [
+        {**content, "id": str(id), "after": str(ids[index]), "speaker": speaker + index}
+        for index, id in enumerate(ids[1:])
+    ]
+
+
+def test_an_editor_cannot_make_a_text_too_large_to_open(
+    shared: Shared, signed_in: SignedIn
+) -> None:
+    guest = signed_in()
+    shared.share(email_of(guest), "editor")
+
+    def add(*text: Any, same_speaker: bool = True) -> Any:
+        changed = additions(*text)
+        if same_speaker:
+            changed = [{**paragraph, "speaker": 1} for paragraph in changed]
+        body = {"changed": changed, "removed": []}
+        return guest.put(f"{shared.url}/transcription/segments", json=body)
+
+    many_in_one = ["a " * 9_999]
+    assert code(add(many_in_one, 6)) == (422, "invalid_request")
+    assert code(add(["a" * 19_999], 26)) == (422, "invalid_request")
+    assert code(add(["Hi."], 51, same_speaker=False)) == (422, "too_many_speakers")
+    names = {"names": {number: f"Name {number}" for number in range(1, 52)}, "version": 1}
+    named = guest.put(f"{shared.url}/transcription/speakers", json=names)
+    assert code(named) == (422, "too_many_speakers")
+
+    # Each of these is fine, but not one after the other.
+    for words, count in ((["a" * 19_999], 13), (["a"] * 4_000, 12), (["Hi."], 1_999)):
+        answers = [add(words, count) for _ in range(3)]
+        assert answers[0].status_code == 200
+        assert code(answers[-1]) == (422, "text_too_long")
+        shared.owner.delete(f"{shared.url}/transcription/edits")
+
+
+def test_a_change_names_every_paragraph_once(shared: Shared) -> None:
+    """Otherwise a small request could get past the limits, or ask for an endless answer."""
+    change, removal = additions(["Hi."], 1)[0], {"id": str(PARAGRAPH), "version": 0}
+    both = {**change, "id": str(PARAGRAPH), "version": 0}
+    for body in (
+        {"changed": [change, change], "removed": []},
+        {"changed": [change], "removed": [removal, removal]},
+        {"changed": [change, both], "removed": [removal]},
+    ):
+        answer = shared.owner.put(f"{shared.url}/transcription/segments", json=body)
+        assert code(answer) == (422, "invalid_request")
+
+
+def test_a_recording_with_very_many_speakers_can_be_corrected(shared: Shared) -> None:
+    with Session(shared.database) as db:
+        heard = db.scalars(select(TranscriptSegment)).one()
+        for number in range(2, 61):
+            said = {"text": "Hi.", "words": [], "start_seconds": number, "end_seconds": number}
+            db.add(
+                TranscriptSegment(
+                    transcription_id=heard.transcription_id,
+                    position=number,
+                    speaker=number,
+                    **said,
+                )
+            )
+        db.commit()
+
+    def name(number: int, version: int) -> Any:
+        body = {"names": {number: "Asha"}, "version": version}
+        return shared.owner.put(f"{shared.url}/transcription/speakers", json=body)
+
+    def add(speaker: int) -> Any:
+        body = {"changed": additions(["Hi."], 1, speaker), "removed": []}
+        return shared.owner.put(f"{shared.url}/transcription/segments", json=body)
+
+    assert add(60).status_code == 200
+    assert code(add(61)) == (422, "too_many_speakers")
+    version = shared.owner.get(f"{shared.url}/transcription").json()["speakers"]["version"]
+    assert code(name(61, version)) == (422, "too_many_speakers")
+    assert name(60, version).status_code == 200
+
+
+def test_removing_paragraphs_makes_room_for_others(
+    shared: Shared, signed_in: SignedIn, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(editing, "_MOST_PARAGRAPHS", 4)
+    monkeypatch.setattr(editing, "_MOST_REMOVED", 2)
+    guest = signed_in()
+    shared.share(email_of(guest), "editor")
+    url = f"{shared.url}/transcription/segments"
+
+    for _ in range(4):
+        new = [{**paragraph, "speaker": 1} for paragraph in additions(["Hi."], 3)]
+        saved = guest.put(url, json={"changed": new, "removed": []})
+        assert saved.status_code == 200
+        one_more = {"changed": additions(["Hi."], 1), "removed": []}
+        assert code(guest.put(url, json=one_more)) == (422, "text_too_long")
+        gone = [{"id": item["id"], "version": item["version"]} for item in saved.json()["changed"]]
+        assert guest.put(url, json={"changed": [], "removed": gone}).status_code == 200
+
+    with Session(shared.database) as db:
+        assert db.scalars(select(func.count()).select_from(Paragraph)).one() == 1 + 2
+    # A tab that brings back one that is forgotten learns that it has to add it anew.
+    forgotten = {**new[0], "version": gone[0]["version"]}
+    answer = guest.put(url, json={"changed": [forgotten], "removed": []})
+    assert code(answer) == (409, "text_changed")
+
+
+def test_an_editor_cannot_fill_the_storage_with_removed_text(
+    shared: Shared, signed_in: SignedIn
+) -> None:
+    guest = signed_in()
+    shared.share(email_of(guest), "editor")
+    url = f"{shared.url}/transcription/segments"
+    new = {"version": None, "after": str(PARAGRAPH), "speaker": 1, "words": [{"text": "secret"}]}
+    id = str(uuid4())
+    saved = guest.put(url, json={"changed": [{**new, "id": id}], "removed": []}).json()
+    gone = {"id": id, "version": saved["changed"][0]["version"]}
+
+    assert guest.put(url, json={"changed": [], "removed": [gone]}).status_code == 200
+
+    with Session(shared.database) as db:
+        row = db.scalars(select(Paragraph).where(Paragraph.id == UUID(id))).one()
+        assert (row.is_removed, row.words) == (True, [])
+
+
+@pytest.mark.parametrize("ends", ["removed", "expired"])
+def test_what_waits_when_access_ends_is_not_saved(
+    shared: Shared, signed_in: SignedIn, ends: str
+) -> None:
+    guest = signed_in()
+    share = shared.share(email_of(guest), "editor").json()
+    with ThreadPoolExecutor() as pool, Session(shared.database) as db:
+        db.scalars(select(Transcription).with_for_update()).one()  # somebody else is saving
+        waiting = pool.submit(guest.put, f"{shared.url}/transcription/segments", json=TEXT)
+        for _ in range(200):
+            blocked = "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'"
+            blocked += " AND datname = current_database()"
+            with shared.database.connect() as other:
+                if other.scalar(text(blocked)):
+                    break
+            time.sleep(0.02)
+        else:
+            pytest.fail("the change did not wait")
+        if ends == "removed":
+            shared.owner.delete(f"{shared.url}/shares/{share['id']}")
+        else:
+            with shared.database.begin() as other:
+                other.execute(update(FileShare).values(expires_at=func.clock_timestamp()))
+        db.rollback()
+
+        assert code(waiting.result()) == (404, "transcription_not_found")
+
+
+def test_text_cannot_hide_how_it_is_read(shared: Shared, signed_in: SignedIn) -> None:
+    guest = signed_in()
+    shared.share(email_of(guest), "editor")
+    url = f"{shared.url}/transcription"
+    words = [{"text": "\u202eabc\u2066"}, {"text": "\u202e"}, {"text": "\u200fשלום"}]
+    paragraph = {"id": str(PARAGRAPH), "version": 0, "speaker": 1, "words": words}
+    guest.put(f"{url}/segments", json={"changed": [paragraph], "removed": []})
+    names = {"names": {"1": "\u202eAsha", "2": "Asha"}, "version": 1}
+
+    assert code(guest.put(f"{url}/speakers", json=names)) == (422, "speaker_name_taken")
+    shown = shared.owner.get(url).json()["segments"][0]["text"]
+    assert shown == "abc \u200fשלום"  # right-to-left languages need the last one

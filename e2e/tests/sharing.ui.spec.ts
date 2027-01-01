@@ -216,6 +216,13 @@ test("the share window explains mistakes and hides who has an account", async ({
   await expect(shareWindow(page).getByRole("status")).toHaveText(`Changed for ${unknown}.`);
   await expect(shareWindow(page)).not.toContainText("Until");
 
+  await share(page, guestEmail); // somebody with an account looks the same
+  await expect(shareWindow(page).getByRole("status")).toHaveText(`Shared with ${guestEmail}.`);
+  const entries = shareWindow(page).getByRole("listitem");
+  await expect(entries).toHaveCount(2);
+  const seen = await entries.evaluateAll((items) => items.map((item) => item.outerHTML));
+  expect(seen[1].replaceAll(guestEmail, unknown)).toBe(seen[0]);
+
   await page.setViewportSize({ width: 320, height: 700 }); // a small phone
   const isTooWide = (box: Element) => box.scrollWidth > box.clientWidth;
   expect(await shareWindow(page).evaluate(isTooWide)).toBe(false);

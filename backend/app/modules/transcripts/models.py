@@ -99,7 +99,8 @@ class Paragraph(TimestampMixin, Base):
     end_seconds: Mapped[float] = mapped_column(Double)
     # The `text_version` of the transcript when it was last changed.
     version: Mapped[int] = mapped_column()
-    # Kept, so that its place is known if it comes back, and other tabs can be told.
+    # Kept without its words, so that its place is known if it comes back, and other tabs can be
+    # told.
     is_removed: Mapped[bool] = mapped_column(default=False, server_default="false")
     # Null for copies of what the engine heard, and once that user is gone.
     changed_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))

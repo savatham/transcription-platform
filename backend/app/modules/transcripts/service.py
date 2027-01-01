@@ -26,10 +26,12 @@ from app.modules.transcripts.documents import (
     write,
 )
 from app.modules.transcripts.editing import (
+    MOST_SPEAKERS,
     Change,
     CurrentParagraph,
     Removal,
     Saved,
+    TooManySpeakers,
     current_text,
 )
 from app.modules.transcripts.models import Transcription, TranscriptionStatus
@@ -140,7 +142,8 @@ def read(
 
 def _lock(db: Session, user_id: UUID, file_id: UUID, needed: Access) -> Transcription:
     transcription = repository.lock_for_file(db, user_id, file_id, needed)
-    if transcription is None:
+    # Asked again, because access may have been taken away while this was waiting for the lock.
+    if transcription is None or not repository.find_for_file(db, user_id, file_id, needed):
         _refuse(db, user_id, file_id)
     return transcription
 
@@ -186,11 +189,15 @@ def rename_speakers(
     transcription = _lock(db, user_id, file_id, Access.EDITOR)
     # Someone who was just added may not be in the saved text yet.
     paragraphs, _ = current_text(db, transcription)
-    numbers = {*names, *(paragraph.speaker for paragraph in paragraphs)}
+    speaking = {paragraph.speaker for paragraph in paragraphs}
+    numbers = {*names, *speaking}
     before = speakers_of(transcription, numbers)
     after = before.renamed(names)
     if after == before:
         return before
+    known = speakers_of(transcription, speaking).items
+    if len(before.items) > max(MOST_SPEAKERS, len(known)):
+        raise TooManySpeakers
     if version != before.version:
         raise SpeakersChanged
     if after.has_name_twice():

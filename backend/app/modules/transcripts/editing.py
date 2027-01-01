@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
+from app.core.text import without_overrides
 from app.modules.transcripts import repository
 from app.modules.transcripts.models import (
     Paragraph,
@@ -20,6 +21,27 @@ from app.modules.transcripts.timing import SaidWord, fill_times
 class TextChanged(AppError):
     status, code = 409, "text_changed"
     message = "This text was changed somewhere else in the meantime."
+
+
+class TextTooLong(AppError):
+    status, code = 422, "text_too_long"
+    message = "This text has become too long to be saved. Please remove some of it."
+
+
+class TooManySpeakers(AppError):
+    status, code = 422, "too_many_speakers"
+    message = "A text can have at most 50 speakers."
+
+
+# For a whole transcript, so that whoever may edit it cannot make it too large to open. A recording
+# of two hours has some 1,500 paragraphs, 150,000 characters and 25,000 words. The settings allow up
+# to four hours, which has room as well.
+_MOST_PARAGRAPHS = 5_000
+_MOST_CHARACTERS = 500_000
+_MOST_BYTES = 5_000_000  # with the times of the words
+MOST_SPEAKERS = 50
+# Only so many of those that were removed are remembered.
+_MOST_REMOVED = 5_000
 
 
 @dataclass(frozen=True)
@@ -100,15 +122,26 @@ def save(
             if version_before != (row.version if row else None):
                 raise TextChanged
 
+        # Before the work, which takes long for a text that is much too large.
+        count = sum(not row.is_removed for row in rows)
+        count += sum(_is_gone(known.get(change.id)) for change in wanted)
+        if count - len(unwanted) > _MOST_PARAGRAPHS:
+            raise TextTooLong
+        speakers_before = _count_speakers(transcription, rows)
         transcription.text_version += 1
         version = transcription.text_version
+        index = 0  # where the last one went: the next one usually follows it
         for change in wanted:
             row = known.get(change.id)
             if row is None or row.is_removed:
-                row = row or Paragraph(transcription_id=transcription.id, id=change.id)
-                _place(rows, row, change.after)
-                known[row.id] = row
-                start, end = _gap(rows, row)
+                if row is None:
+                    row = Paragraph(transcription_id=transcription.id, id=change.id)
+                    known[row.id] = row
+                else:
+                    rows.remove(row)
+                index = _find_place(rows, change.after, guess=index)
+                start, end = _gap(rows, index)
+                rows.insert(index, row)
             else:
                 start, end = row.start_seconds, row.end_seconds
             row.words = fill_times(change.words, start, end)
@@ -119,12 +152,20 @@ def save(
         for removal in unwanted:
             row = known[removal.id]
             row.is_removed, row.version, row.changed_by = True, version, user_id
+            row.words = []  # if it comes back, the browser sends them
         if all(row.is_removed for row in rows):
             raise TextChanged  # only possible if two tabs each removed what the other one kept
+        # The engine may have heard more of them: that text can still be corrected.
+        if _count_speakers(transcription, rows) > max(MOST_SPEAKERS, speakers_before):
+            raise TooManySpeakers
         for position, row in enumerate(rows):
             row.position = position
         repository.add_paragraphs(db, rows)
         db.flush()
+        _forget_oldest(db, rows)
+        characters, size = repository.measure(db, transcription.id)
+        if characters > _MOST_CHARACTERS or size > _MOST_BYTES:
+            raise TextTooLong
 
     return Saved(
         transcription.text_version,
@@ -177,7 +218,7 @@ def _tidied(change: Change) -> Change:
             end=None if word["end"] is None else max(word["start"] or 0, word["end"]),
         )
         for word in change.words
-        for text in word["text"].replace("\x00", "").split()
+        for text in without_overrides(word["text"].replace("\x00", "")).split()
     ]
     return Change(change.id, change.version, change.after, change.speaker, words)
 
@@ -192,23 +233,33 @@ def _is_gone(row: Paragraph | None) -> bool:
     return row is None or row.is_removed
 
 
-def _place(rows: list[Paragraph], row: Paragraph, after: UUID | None) -> None:
-    if row in rows:
-        rows.remove(row)
+def _count_speakers(transcription: Transcription, rows: list[Paragraph]) -> int:
+    """Those who speak, and those with a name."""
+    speaking = {row.speaker for row in rows if not row.is_removed}
+    return len(speaking.union(map(int, transcription.speaker_names)))
+
+
+def _find_place(rows: list[Paragraph], after: UUID | None, guess: int) -> int:
     if after is None:
-        rows.insert(0, row)
-        return
-    for index, other in enumerate(rows):
-        if other.id == after:
-            rows.insert(index + 1, row)
-            return
+        return 0
+    if guess < len(rows) and rows[guess].id == after:
+        return guess + 1
+    for index, row in enumerate(rows):
+        if row.id == after:
+            return index + 1
     raise TextChanged
 
 
-def _gap(rows: list[Paragraph], row: Paragraph) -> tuple[float, float]:
-    """The time between the paragraphs around it."""
-    index = rows.index(row)
-    before = next((other for other in rows[:index][::-1] if not other.is_removed), None)
-    after = next((other for other in rows[index + 1 :] if not other.is_removed), None)
+def _gap(rows: list[Paragraph], index: int) -> tuple[float, float]:
+    """The time between the paragraphs around this place."""
+    before = next((rows[i] for i in range(index - 1, -1, -1) if not rows[i].is_removed), None)
+    after = next((rows[i] for i in range(index, len(rows)) if not rows[i].is_removed), None)
     start = before.end_seconds if before else 0.0
     return start, max(start, after.start_seconds if after else start)
+
+
+def _forget_oldest(db: Session, rows: list[Paragraph]) -> None:
+    """If one of them comes back all the same, the browser adds it as a new one."""
+    removed = sorted((row for row in rows if row.is_removed), key=lambda row: row.version)
+    for row in removed[: max(0, len(removed) - _MOST_REMOVED)]:
+        repository.remove_paragraph(db, row)
