@@ -20,7 +20,7 @@ Option 1, with SeaweedFS locally and `boto3` (Apache 2.0) in `app/integrations/s
 - The browser sends the file, then asks the API to finish. The API checks the size and the first bytes, and deletes files that are not what their name says.
 - A link stops working once its file has arrived, so a checked file cannot be swapped.
 - Storage keys contain only IDs, never file names.
-- Playing and downloading use signed links too, valid for 4 hours, so that a long recording can be heard to the end. Anyone who has such a link can use it until then.
+- Playing and downloading use signed links too, valid for 10 minutes ([ADR 0010](0010-sharing-files.md)). The player gets a new one when it needs more of a long recording. Anyone who has such a link can use it until then.
 - A deleted file is hidden at once, and the worker deletes what is stored. The upload link would work again after that, and a check may still be running, so the worker deletes once more about 12 hours later. Only then does the row go.
 
 ## Consequences

@@ -13,7 +13,8 @@ from app.core.config import Settings
 from app.core.errors import AppError
 from app.modules.jobs.service import enqueue, is_unfinished
 from app.modules.media.access import Access
-from app.modules.media.models import FileStatus
+from app.modules.media.history import record_text_change
+from app.modules.media.models import FileEventAction, FileStatus
 from app.modules.media.service import NotAllowed, find_file, lock_file
 from app.modules.minutes.service import charge
 from app.modules.transcripts import editing, repository
@@ -163,7 +164,10 @@ def change_text(
     transcription = _lock(db, user_id, file_id, Access.EDITOR)
     if transcription.status != TranscriptionStatus.TRANSCRIBED:
         raise TranscriptNotReady
+    before = transcription.text_version
     saved = editing.save(db, transcription, user_id, changes, removals)
+    if saved.text_version != before:
+        record_text_change(db, user_id, file_id, FileEventAction.TEXT_CHANGED)
     db.commit()
     return saved
 
@@ -194,6 +198,7 @@ def rename_speakers(
     transcription.speaker_names = {str(s.number): s.name for s in after.items if s.name}
     transcription.speakers_version += 1
     saved = speakers_of(transcription, numbers)
+    record_text_change(db, user_id, file_id, FileEventAction.SPEAKERS_NAMED)
     db.commit()
     return saved
 
@@ -201,6 +206,8 @@ def rename_speakers(
 def restore_original(db: Session, owner_id: UUID, file_id: UUID) -> None:
     """Drop all corrections and names. Safe to repeat."""
     transcription = _lock(db, owner_id, file_id, Access.OWNER)
+    if repository.has_paragraphs(db, transcription.id) or transcription.speaker_names:
+        record_text_change(db, owner_id, file_id, FileEventAction.RESTORED)
     repository.remove_paragraphs(db, transcription.id)
     # Also if there was nothing to remove: a first correction may still be on its way.
     transcription.text_version += 1

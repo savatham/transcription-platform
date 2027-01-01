@@ -80,6 +80,12 @@ def add_paragraphs(db: Session, paragraphs: Collection[Paragraph]) -> None:
     db.add_all(paragraphs)
 
 
+def has_paragraphs(db: Session, transcription_id: UUID) -> bool:
+    """Whether the text was ever corrected."""
+    query = select(Paragraph.id).where(Paragraph.transcription_id == transcription_id)
+    return db.scalar(query.limit(1)) is not None
+
+
 def remove_paragraphs(db: Session, transcription_id: UUID) -> None:
     db.execute(delete(Paragraph).where(Paragraph.transcription_id == transcription_id))
 

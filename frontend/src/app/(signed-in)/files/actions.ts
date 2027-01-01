@@ -190,10 +190,11 @@ export async function hasFileChanged(id: string, seen: string): Promise<boolean>
   return progressOf(data, await loadTranscription(id)) !== seen;
 }
 
-/** New links for the player, because links expire. Null if there are none. */
-export async function getPlayerLinks(id: string): Promise<PlayerLinks | null> {
+/** New links for the player, because links expire. Null if there are none right now. */
+export async function getPlayerLinks(id: string): Promise<PlayerLinks | { gone: string } | null> {
   const api = await getApiClient();
   const params = { path: { file_id: id } };
-  const { data } = await api.GET("/api/v1/files/{file_id}/links", { params });
+  const { data, response } = await api.GET("/api/v1/files/{file_id}/links", { params });
+  if (response.status === 404) return { gone: GONE };
   return data?.sound_url ? { sound: data.sound_url, video: data.video_url } : null;
 }

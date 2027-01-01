@@ -1,12 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
-import { cache } from "react";
 
-import { getApiClient } from "@/lib/api/client";
 import { clockTime } from "@/lib/duration";
 import { readableSize } from "@/lib/file-size";
-import { requireUser } from "@/lib/session";
 
 import { loadMinutes } from "../../minutes/load";
 import { deleteFileAndLeave, getPlayerLinks, hasFileChanged, renameFile } from "../actions";
@@ -15,22 +11,12 @@ import { DeleteButton } from "../delete-button";
 import { loadTranscription } from "../load";
 import { LocalTime } from "../local-time";
 import { isMoving, progressOf, Status } from "../status";
+import { getFile } from "./get-file";
 import { PlaybackProvider, ToolPlace } from "./playback";
 import { Player } from "./player";
 import { RenameForm } from "./rename-form";
 import { ShareButton } from "./share-button";
 import { Transcript } from "./transcript";
-
-const getFile = cache(async (id: string) => {
-  await requireUser();
-  const api = await getApiClient();
-  const params = { path: { file_id: id } };
-  const { data, response } = await api.GET("/api/v1/files/{file_id}", { params });
-  // 422: the address does not contain a file ID at all.
-  if (response.status === 404 || response.status === 422) notFound();
-  if (!data) throw new Error(`Could not load the file: status ${response.status}`);
-  return data;
-});
 
 export async function generateMetadata({ params }: PageProps<"/files/[id]">): Promise<Metadata> {
   return { title: (await getFile((await params).id)).title };
@@ -125,6 +111,11 @@ export default async function FilePage({ params }: PageProps<"/files/[id]">) {
         </dl>
         {isOwner && (
           <>
+            <p>
+              <Link href={`/files/${file.id}/history`}>
+                History: who got access, and who changed the text
+              </Link>
+            </p>
             <RenameForm title={file.title} action={renameFile.bind(null, file.id)} />
             <div>
               <DeleteButton title={file.title} action={deleteFileAndLeave.bind(null, file.id)} />
@@ -141,7 +132,7 @@ type RecordingProps = { id: string; title: string; stay: boolean; isOwner: boole
 /** `stay` keeps the player in view while the user scrolls through the text. */
 async function Recording({ id, title, stay, isOwner }: RecordingProps) {
   const links = await getPlayerLinks(id);
-  if (!links) {
+  if (!links || "gone" in links) {
     return <p className="card error">We can&apos;t load the recording right now.</p>;
   }
   return (

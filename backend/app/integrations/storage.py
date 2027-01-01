@@ -20,8 +20,9 @@ from app.core.errors import AppError
 
 # Only the start of an upload must fall within this time, so slow connections are fine.
 UPLOAD_LINK_SECONDS = 15 * 60
-# Long enough to listen to a whole recording, because the player keeps asking for more of it.
-DOWNLOAD_LINK_SECONDS = 4 * 60 * 60
+# Short, because a link works for anybody, also after access was taken away. Whatever has started
+# goes on, and the player gets a new link when it needs one.
+DOWNLOAD_LINK_SECONDS = 10 * 60
 
 logger = logging.getLogger(__name__)
 

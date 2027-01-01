@@ -127,7 +127,7 @@ erDiagram
     timestamptz created_at }
 ```
 
-Words are stored inside their segment because they are always read and changed together. `segments` always keep what the engine heard. The first correction copies them to `paragraphs`, which are the text from then on ([ADR 0008](decisions/0008-whole-text-editor.md)). A balance of minutes is the sum of `minutes_entries`, which are never changed ([ADR 0009](decisions/0009-minutes.md)). Who a file is shared with, and the history of that, are deleted together with the file ([ADR 0010](decisions/0010-sharing-files.md)). Speaker names belong to the whole transcript ([ADR 0007](decisions/0007-speakers.md)). The text of a deleted file is deleted by the worker within seconds; the `media_files` row follows later.
+Words are stored inside their segment because they are always read and changed together. `segments` always keep what the engine heard. The first correction copies them to `paragraphs`, which are the text from then on ([ADR 0008](decisions/0008-whole-text-editor.md)). A balance of minutes is the sum of `minutes_entries`, which are never changed ([ADR 0009](decisions/0009-minutes.md)). Who a file is shared with, and the history of who got access and who changed the text, are deleted together with the file ([ADR 0010](decisions/0010-sharing-files.md)). Speaker names belong to the whole transcript ([ADR 0007](decisions/0007-speakers.md)). The text of a deleted file is deleted by the worker within seconds; the `media_files` row follows later.
 
 ## Open questions
 - Teams or organisations as owners. For now a file has one owner, who can share it.
