@@ -1,4 +1,4 @@
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import (
@@ -8,7 +8,10 @@ from pydantic import (
     ConfigDict,
     Field,
     field_validator,
+    model_validator,
 )
+
+from app.core.text import without_overrides
 
 
 class TranscriptionStatusResponse(BaseModel):
@@ -86,6 +89,7 @@ class SegmentRemoval(BaseModel):
 
 # More than twice as many as a recording of two hours has.
 MOST_WORDS = 50_000
+MOST_CHARACTERS = 500_000
 
 
 class TextChange(BaseModel):
@@ -97,9 +101,22 @@ class TextChange(BaseModel):
     @field_validator("changed")
     @classmethod
     def _has_not_too_many_words(cls, changed: list[SegmentChange]) -> list[SegmentChange]:
-        if sum(len(change.words) for change in changed) > MOST_WORDS:
+        words = (word for change in changed for word in change.words)
+        # One item can hold several words, which are taken apart later.
+        if sum(max(1, len(word.text.split())) for word in words) > MOST_WORDS:
             raise ValueError("Too many words at once.")
+        words = (word for change in changed for word in change.words)
+        if sum(len(word.text) for word in words) > MOST_CHARACTERS:
+            raise ValueError("Too much text at once.")
         return changed
+
+    @model_validator(mode="after")
+    def _names_every_paragraph_once(self) -> Self:
+        ids = [change.id for change in self.changed]
+        ids += [removal.id for removal in self.removed]
+        if len(set(ids)) < len(ids):
+            raise ValueError("A paragraph can occur only once.")
+        return self
 
 
 TextVersion = Annotated[int, Field(description="Grows with every change to the text")]
@@ -131,7 +148,9 @@ class SpeakersResponse(BaseModel):
 
 def _tidy(name: object) -> object:
     # The database cannot store the first one.
-    return " ".join(name.replace("\x00", "").split()) if isinstance(name, str) else name
+    if not isinstance(name, str):
+        return name
+    return " ".join(without_overrides(name.replace("\x00", "")).split())
 
 
 SpeakerName = Annotated[str, BeforeValidator(_tidy), Field(min_length=1, max_length=60)]

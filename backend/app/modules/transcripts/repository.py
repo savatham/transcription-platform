@@ -7,7 +7,8 @@ shared with them.
 from collections.abc import Collection
 from uuid import UUID
 
-from sqlalchemy import Select, delete, select
+from sqlalchemy import Select, Text, cast, column, delete, func, select
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session, defer, undefer
 
 from app.modules.media.access import Access, allows
@@ -76,8 +77,25 @@ def load_words(db: Session, transcription_id: UUID, ids: Collection[UUID]) -> No
     db.scalars(query.options(undefer(Paragraph.words))).all()
 
 
+def measure(db: Session, transcription_id: UUID) -> tuple[int, int]:
+    """The characters of the text, and the bytes that its words take with their times."""
+    word = func.jsonb_array_elements(Paragraph.words).table_valued(column("value", JSONB)).alias()
+    length = func.sum(func.length(word.c.value["text"].astext) + 1)
+    characters = select(length).select_from(word).correlate(Paragraph).scalar_subquery()
+    size = func.octet_length(cast(Paragraph.words, Text))
+    query = select(func.sum(characters), func.sum(size)).where(
+        Paragraph.transcription_id == transcription_id, ~Paragraph.is_removed
+    )
+    row = db.execute(query).one()
+    return int(row[0] or 0), int(row[1] or 0)
+
+
 def add_paragraphs(db: Session, paragraphs: Collection[Paragraph]) -> None:
     db.add_all(paragraphs)
+
+
+def remove_paragraph(db: Session, paragraph: Paragraph) -> None:
+    db.delete(paragraph)
 
 
 def has_paragraphs(db: Session, transcription_id: UUID) -> bool:

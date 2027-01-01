@@ -4,6 +4,10 @@ import { type SubmitEvent, useEffect, useRef, useState } from "react";
 
 import { automaticName, isSameName, labelsOf, nameOf, type Speakers } from "./speakers";
 
+// Characters that change the direction of text. They come along when copying from some programs, and
+// the API removes them too.
+const HIDDEN = /[\u202a-\u202e\u2066-\u2069]/g;
+
 type Props = {
   /** The speaker to name. The window is closed while it is null. */
   number: number | null;
@@ -51,7 +55,7 @@ function NameForm({ number, speakers, onSave, onCancel }: FormProps) {
 
   const save = (event: SubmitEvent) => {
     event.preventDefault();
-    const tidy = name.trim().split(/\s+/).join(" ");
+    const tidy = name.replace(HIDDEN, "").trim().split(/\s+/).join(" ");
     const others = speakers.items.filter((speaker) => speaker.number !== number);
     if (!tidy) {
       setError("Please enter a name.");
