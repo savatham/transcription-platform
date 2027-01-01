@@ -988,6 +988,78 @@
         }
       }
     },
+    "/api/v1/files/{file_id}/history": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Who got access to your file, and who changed its text, newest first",
+        "operationId": "get_history_api_v1_files__file_id__history_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "File Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000,
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileHistory"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Any error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/minutes": {
       "get": {
         "tags": [
@@ -1597,6 +1669,118 @@
         ],
         "title": "ErrorResponse"
       },
+      "FileEventResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "shared",
+              "changed",
+              "removed",
+              "text_changed",
+              "speakers_named",
+              "restored"
+            ],
+            "title": "Action"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By",
+            "description": "Their email. Null once that user is gone"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email",
+            "description": "Who got or lost access. Null for the text"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "viewer",
+                  "editor"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role",
+            "description": "Null for the text"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At",
+            "description": "Null if there is no end"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "action",
+          "by",
+          "email",
+          "role",
+          "expires_at",
+          "created_at"
+        ],
+        "title": "FileEventResponse",
+        "description": "Text and speakers are listed at most once an hour for each person who changes them."
+      },
+      "FileHistory": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FileEventResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "FileHistory"
+      },
       "FileLinksResponse": {
         "properties": {
           "sound_url": {
@@ -1643,7 +1827,7 @@
           "download_url"
         ],
         "title": "FileLinksResponse",
-        "description": "Null unless the file is ready. The links work for a few hours."
+        "description": "Null unless the file is ready. The links work for 10 minutes: ask again for more."
       },
       "FileList": {
         "properties": {
